@@ -16,7 +16,7 @@ import '../../../../providers.dart';
 import '../../../../providers/shared_ledger_providers.dart';
 import '../../../../utils/category_utils.dart';
 import '../../../../utils/shared_ledger_picker_filter.dart';
-import '../../../shared/resources/bindings/recording_category_icon.dart';
+import '../../../shared/resources/bindings/category_icon_badge.dart';
 
 final recordingCategoriesProvider = FutureProvider.autoDispose
     .family<List<Category>, ({int ledgerId, String kind})>((ref, query) async {
@@ -235,8 +235,8 @@ class _RecordingCategorySectionState
                                 id: '${category.id}',
                                 label: CategoryUtils.getDisplayName(
                                     category.name, context),
-                                icon: RecordingCategoryIcon(
-                                    category: category, size: 18),
+                                icon: CategoryIconBadge(
+                                    category: category, extent: 24),
                                 enabled:
                                     !all.any((c) => c.parentId == category.id),
                                 children: withChildren
@@ -297,9 +297,9 @@ class _RecordingCategorySectionState
                         label: CategoryUtils.getDisplayName(
                             category.name, context),
                         enabled: true,
-                        icon: RecordingCategoryIcon(
+                        icon: CategoryIconBadge(
                           category: category,
-                          size: 16,
+                          extent: 20,
                           color: Theme.of(context).colorScheme.onSurface,
                         ),
                       ))
@@ -523,9 +523,9 @@ class _RecordingCategorySectionState
         selected: isSelected,
         hasChildren: children.isNotEmpty,
         marker: isLastUsed ? _lastUsedMarker(context) : null,
-        icon: RecordingCategoryIcon(
+        icon: CategoryIconBadge(
           category: category,
-          size: 18,
+          extent: 34,
           color: isSelected
               ? Theme.of(context).colorScheme.onPrimary
               : Theme.of(context).colorScheme.onSurface,
@@ -546,7 +546,7 @@ class _RecordingCategorySectionState
         compact: narrow,
         key: const ValueKey('recording-more-categories'),
         label: moreLabel,
-        icon: const BeeLineIcon('Grid2x2', size: 18),
+        icon: const BeeLineIcon('Grid2x2', size: 24),
         onTap: _more,
       );
       entries.add(useFiveColumns

@@ -123,6 +123,7 @@ class RecordingAmountCard extends StatelessWidget {
       required this.hint,
       required this.symbol,
       this.conversion,
+      this.trailing,
       this.compact = false});
   final Widget currency;
   final Widget ledger;
@@ -130,6 +131,10 @@ class RecordingAmountCard extends StatelessWidget {
   final String hint;
   final String symbol;
   final Widget? conversion;
+
+  /// 第一行「币种」右侧的附加操作（定制版用来放日期选择）。
+  /// 只有非紧凑布局才有足够宽度，紧凑模式由宿主决定是否传入。
+  final Widget? trailing;
   final bool compact;
 
   @override
@@ -175,6 +180,10 @@ class RecordingAmountCard extends StatelessWidget {
                   height: 32,
                   child: Row(children: [
                     currency,
+                    if (trailing != null) ...[
+                      const SizedBox(width: 8),
+                      trailing!,
+                    ],
                     const SizedBox(width: 12),
                     Expanded(child: ledger)
                   ])),
@@ -204,7 +213,7 @@ class RecordingDetailsCard extends StatelessWidget {
   const RecordingDetailsCard(
       {super.key,
       required this.note,
-      required this.date,
+      this.date,
       required this.tags,
       required this.attachment,
       this.account,
@@ -212,7 +221,12 @@ class RecordingDetailsCard extends StatelessWidget {
       this.categoryAction,
       this.project,
       this.noteExpanded = true});
-  final Widget note, date, tags, attachment;
+  final Widget note;
+
+  /// 定制：日期默认已挪到金额卡第一行（币种右侧），这里为 null 时整段
+  /// 不渲染；紧凑布局仍由宿主传回来，保证小屏也能改日期。
+  final Widget? date;
+  final Widget tags, attachment;
   final Widget? account, noteToggle;
   final Widget? categoryAction;
 
@@ -247,8 +261,10 @@ class RecordingDetailsCard extends StatelessWidget {
               if (account != null) Expanded(child: account!),
               if (account != null || (!noteExpanded && noteToggle != null))
                 const SizedBox(width: 4),
-              if (categoryAction == null) date else Flexible(child: date),
-              const SizedBox(width: 4),
+              if (date != null) ...[
+                if (categoryAction == null) date! else Flexible(child: date!),
+                const SizedBox(width: 4),
+              ],
               if (project != null) ...[
                 project!,
                 const SizedBox(width: 4),

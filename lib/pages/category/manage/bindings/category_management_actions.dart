@@ -636,9 +636,9 @@ mixin _CategoryManagementActions on ConsumerState<CategoryManagePage> {
                     child: BeeMenuRow(
                         title: l10n.transferIconSettings,
                         subtitle: l10n.transferIconSettingsDesc,
-                        leading: RecordingCategoryIcon(
+                        leading: CategoryIconBadge(
                             category: category,
-                            size: 22,
+                            extent: 24,
                             color: Theme.of(context).colorScheme.onSurface),
                         onTap: () async {
                           await Navigator.of(context).push(MaterialPageRoute(

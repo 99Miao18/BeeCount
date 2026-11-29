@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/db.dart';
 import '../../../l10n/app_localizations.dart';
 import 'bindings/category_selector.dart';
-import '../resources/bindings/recording_category_icon.dart';
+import '../resources/bindings/category_icon_badge.dart';
 import '../../../providers.dart';
 import '../../../providers/shared_ledger_providers.dart';
 import '../../../utils/category_utils.dart';
@@ -197,7 +197,7 @@ class _CategorySelectorDialogState
               return BeeCategoryChoice(
                 id: '${category.id}',
                 label: CategoryUtils.getDisplayName(category.name, context),
-                icon: RecordingCategoryIcon(category: category, size: 18),
+                icon: CategoryIconBadge(category: category, extent: 24),
                 enabled: (data.eligible[category.id] ?? true) &&
                     (!parent ||
                         children.isEmpty ||

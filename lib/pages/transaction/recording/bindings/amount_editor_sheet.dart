@@ -1439,8 +1439,35 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
     final compact = MediaQuery.sizeOf(context).height -
             MediaQuery.viewPaddingOf(context).vertical <
         720;
+    final narrow = MediaQuery.sizeOf(context).width <= 340;
+    final dateLabel =
+        '${narrow ? '${_date.month}.${_date.day.toString().padLeft(2, '0')}' : DateFormat.MMMd(l10n.localeName).format(_date)}${ref.watch(showTransactionTimeProvider) ? ' ${_date.hour.toString().padLeft(2, '0')}:${_date.minute.toString().padLeft(2, '0')}' : ''}';
+    // 定制：日期挪到金额卡第一行「币种」右侧，与运算提示行分开——运算时
+    // 那行会变成「= 合计」，日期不跟它抢位置。紧凑布局第一行塞不下，
+    // 由 metadata 回退到详情卡，保证小屏也能改日期。
+    final dateWidget = InkWell(
+        key: const ValueKey('recording-date'),
+        onTap: _pickDate,
+        borderRadius: BorderRadius.circular(8),
+        child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: narrow ? 88 : 118),
+            child: SizedBox(
+                height: 26,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  BeeLineIcon('CalendarDays',
+                      size: 14, color: Theme.of(context).hintColor),
+                  const SizedBox(width: 4),
+                  Flexible(
+                      child: Text(dateLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: narrow ? 11 : 12,
+                              color: Theme.of(context).hintColor))),
+                ]))));
     final amountCard = RecordingAmountCard(
         compact: compact,
+        trailing: compact ? null : dateWidget,
         currency: _buildCurrencyChip(context),
         symbol:
             _txCurrency() == 'USD' ? 'US\$' : getCurrencySymbol(_txCurrency()),
@@ -1455,9 +1482,6 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
         conversion: _txCurrency() == ref.watch(currentLedgerCurrencyProvider)
             ? null
             : _buildCurrencySection(context));
-    final narrow = MediaQuery.sizeOf(context).width <= 340;
-    final dateLabel =
-        '${narrow ? '${_date.month}.${_date.day.toString().padLeft(2, '0')}' : DateFormat.MMMd(l10n.localeName).format(_date)}${ref.watch(showTransactionTimeProvider) ? ' ${_date.hour.toString().padLeft(2, '0')}:${_date.minute.toString().padLeft(2, '0')}' : ''}';
     Widget metadata(Widget? categoryAction) => RecordingDetailsCard(
           categoryAction: categoryAction,
           // 定制：备注行常驻（两排固定高度），点一下直接输入，不再有
@@ -1488,10 +1512,8 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
                       ? null
                       : AccountTypeIcon(type: account.type, size: 18))
               : null,
-          date: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: narrow ? 83 : 115),
-              child: meta('recording-date', narrow ? '' : 'CalendarDays',
-                  dateLabel, _pickDate)),
+          // 定制：日期已挪到金额卡第一行；紧凑布局才回退到这里。
+          date: compact ? dateWidget : null,
           // 定制：项目独立 chip（与标签分开，点它只选项目）。
           // 转账没有项目归属语义，沿用上游做法不渲染。
           project: widget.transactionKind == 'transfer'

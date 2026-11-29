@@ -12,7 +12,7 @@ import 'editor/bindings/category_icon_draft.dart';
 import 'editor/bindings/category_line_icon_names.dart';
 import '../shared/scaffold/widgets/page_scaffold.dart';
 import '../shared/resources/bindings/category_icon_glyph.dart';
-import '../shared/resources/bindings/recording_category_icon.dart';
+import '../shared/resources/bindings/category_icon_badge.dart';
 import '../../services/billing/post_processor.dart';
 import '../../services/system/logger_service.dart';
 import '../../utils/category_utils.dart';
@@ -41,10 +41,16 @@ class _CategoryEditPageState extends ConsumerState<CategoryEditPage>
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final groups = categoryEditorIconGroups(l, widget.kind);
+    // 彩色图标自带底色，格子按满尺寸画（36）；线框图标铺满会过粗，
+    // 回到 24——这是本次改动前的原始大小。
     BeeIconChoice<String> choice(String key) => BeeIconChoice(
         value: key,
         label: CategoryIconStyle.glyphOf(key),
-        icon: CategoryIconGlyph(icon: key, size: iconChoiceExtent));
+        icon: CategoryIconGlyph(
+            icon: key,
+            size: CategoryIconStyle.accentOf(key) != null
+                ? iconChoiceExtent
+                : 24));
     return V4PageScaffold(
         body: Column(children: [
       BeePageHeader(
@@ -134,9 +140,9 @@ class _CategoryEditPageState extends ConsumerState<CategoryEditPage>
                                 : CategoryUtils.getDisplayName(
                                     _parent!.name, context),
                             leading: _parent == null
-                                ? const BeeLineIcon('Shapes', size: 20)
-                                : RecordingCategoryIcon(
-                                    category: _parent!, size: 20),
+                                ? const BeeLineIcon('Shapes', size: 24)
+                                : CategoryIconBadge(
+                                    category: _parent!, extent: 24),
                             onTap: _busy || widget.parentCategory != null
                                 ? null
                                 : _selectParent,

@@ -136,8 +136,8 @@ mixin _CategoryEditActions on ConsumerState<CategoryEditPage> {
                               id: '${row.category.id}',
                               label: CategoryUtils.getDisplayName(
                                   row.category.name, context),
-                              icon:
-                                  RecordingCategoryIcon(category: row.category),
+                              icon: CategoryIconBadge(
+                                  category: row.category, extent: 24),
                               enabled: row.enabled,
                               detail: row.count > 0
                                   ? l.tagTransactionCount(row.count)

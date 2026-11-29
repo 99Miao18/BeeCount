@@ -3,6 +3,7 @@ import 'package:beecount_ui/beecount_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../l10n/app_localizations.dart';
+import '../../../../data/db.dart';
 import '../../../transaction/category_detail_page.dart';
 import '../../../transaction/search_page.dart';
 import '../../../transaction/search/bindings/transaction_search.dart';
@@ -10,7 +11,7 @@ import '../../../../providers.dart';
 import '../../../../utils/category_utils.dart';
 import '../../../../utils/format_money.dart';
 import '../bindings/analytics_data.dart';
-import '../../../shared/resources/bindings/recording_category_icon.dart';
+import '../../../shared/resources/bindings/category_icon_badge.dart';
 
 class AnalyticsRanking extends ConsumerStatefulWidget {
   const AnalyticsRanking(
@@ -39,7 +40,7 @@ class _AnalyticsRankingState extends ConsumerState<AnalyticsRanking> {
         hide = ref.watch(hideAmountsProvider);
     String amount(double n) =>
         hide ? '****' : formatMoneyCompact(n, signed: false);
-    BeeRankItem item(int? id, String name, dynamic category, double total,
+    BeeRankItem item(int? id, String name, Category? category, double total,
             [List<BeeRankItem> children = const []]) =>
         BeeRankItem(
             id: '$id',
@@ -49,20 +50,11 @@ class _AnalyticsRankingState extends ConsumerState<AnalyticsRanking> {
             description: hide
                 ? '****'
                 : '${(widget.data.total == 0 ? 0 : total / widget.data.total * 100).toStringAsFixed(1)}%',
-            icon: Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                    color: BeeCardTheme.of(context).soft,
-                    borderRadius: BorderRadius.circular(11)),
-                child: Center(
-                    child: category == null
-                        ? BeeLineIcon('Shapes',
-                            size: 18,
-                            color: Theme.of(context).colorScheme.onSurface)
-                        : RecordingCategoryIcon(
-                            category: category,
-                            color: Theme.of(context).colorScheme.onSurface))),
+            icon: CategoryIconBadge(
+                category: category,
+                extent: 34,
+                borderRadius: 11,
+                color: Theme.of(context).colorScheme.onSurface),
             children: children);
     final list = widget.data.categories
         .map((e) => item(

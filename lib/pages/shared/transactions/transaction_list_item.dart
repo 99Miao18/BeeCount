@@ -6,7 +6,7 @@ import '../../../l10n/app_localizations.dart';
 import '../dialogs/app_dialogs.dart';
 import 'package:beecount_ui/beecount_ui.dart';
 import 'package:beecount_business_ui/beecount_business_ui.dart';
-import '../resources/bindings/recording_category_icon.dart';
+import '../resources/bindings/category_icon_badge.dart';
 import '../../../utils/currencies.dart';
 import '../../../providers/database_providers.dart';
 import '../../../providers/theme_providers.dart';
@@ -142,20 +142,20 @@ class TransactionListItem extends ConsumerWidget {
       converted: hasConversion
           ? '≈ ${getDistinctCurrencySymbol(base)}${formatMoneyCompact(nativeAmount!, trimZeros: false)}'
           : null,
-      icon: Container(
-          width: 34,
-          height: 34,
-          decoration: BoxDecoration(
-              color: BeeCardTheme.of(context).soft,
-              borderRadius: BorderRadius.circular(12)),
-          child: Center(
-              child: category == null
-                  ? Icon(icon,
-                      size: 19, color: Theme.of(context).colorScheme.onSurface)
-                  : RecordingCategoryIcon(
-                      category: category!,
-                      size: 19,
-                      color: Theme.of(context).colorScheme.onSurface))),
+      icon: category == null
+          ? Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                  color: BeeCardTheme.of(context).soft,
+                  borderRadius: BorderRadius.circular(12)),
+              child: Center(
+                  child: Icon(icon,
+                      size: 24, color: Theme.of(context).colorScheme.onSurface)))
+          : CategoryIconBadge(
+              category: category!,
+              extent: 34,
+              color: Theme.of(context).colorScheme.onSurface),
       kind: isTransfer
           ? BeeTransactionKind.transfer
           : isExpense
