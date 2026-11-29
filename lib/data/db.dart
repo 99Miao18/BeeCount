@@ -308,7 +308,13 @@ class LocalChanges extends Table {
   TextColumn get entitySyncId => text()(); // 实体的 syncId (UUID)
   IntColumn get ledgerId => integer()(); // 关联账本ID
   TextColumn get action => text()(); // create/update/delete
-  TextColumn get payloadJson => text().nullable()(); // 变更后的完整 JSON
+  TextColumn get payloadJson => text().nullable()(); // 本地保存时记录的字段补丁
+  TextColumn get operationId => text().nullable()();
+  IntColumn get writeMicros => integer().nullable()();
+  TextColumn get wireJson => text().nullable()(); // 已发送内容，重试和冲突核对共用
+  TextColumn get deferredJson => text().nullable()(); // 待传期间收到的最新远端事件
+  IntColumn get confirmedChangeId => integer().nullable()();
+  TextColumn get receiptScope => text().nullable()();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get pushedAt => dateTime().nullable()(); // 非null表示已推送
 }
@@ -547,7 +553,9 @@ class BeeDatabase extends _$BeeDatabase {
   BeeDatabase.forTesting(QueryExecutor executor) : super(executor);
 
   @override
-  int get schemaVersion => 39; // v39: 最近删除（本地回收站，30 天可恢复）
+  // 版本对照（定制版）：v37 分类归属账本、v38 分类归并、v39 本地回收站，
+  // 上游 v37（#660 local_changes 补丁字段）并入本文件的 v40，见 CUSTOM_MERGES.md。
+  int get schemaVersion => 40;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -1338,6 +1346,22 @@ class BeeDatabase extends _$BeeDatabase {
             // v39: 本地「最近删除」（回收站）。纯本地表，不参与同步。
             await migrator.createTable(trashTransactions);
           }
+          if (from < 40) {
+            // v40: 并入上游 #660 的字段级变更补丁列。上游把它放在自己的
+            // v37，而定制版的 v37~v39 已被占用，所以整体后移到 v40；
+            // 幂等补列保证从任意旧版本（含 39）升上来都齐。
+            for (final column in const {
+              'operation_id': 'TEXT',
+              'write_micros': 'INTEGER',
+              'wire_json': 'TEXT',
+              'deferred_json': 'TEXT',
+              'confirmed_change_id': 'INTEGER',
+              'receipt_scope': 'TEXT',
+            }.entries) {
+              await _addColumnIfMissing('local_changes', column.key,
+                  'ALTER TABLE local_changes ADD COLUMN ${column.key} ${column.value}');
+            }
+          }
         },
         onCreate: (m) async {
           await m.createAll();
@@ -1354,6 +1378,8 @@ class BeeDatabase extends _$BeeDatabase {
   /// without changing their rows, constraints or schema version.
   Future<void> _ensureQueryIndexes() async {
     for (final ddl in const [
+      'CREATE INDEX IF NOT EXISTS idx_local_changes_entity '
+          'ON local_changes(entity_type, entity_sync_id, id)',
       'CREATE INDEX IF NOT EXISTS idx_transaction_tags_transaction '
           'ON transaction_tags(transaction_id)',
       'CREATE INDEX IF NOT EXISTS idx_transaction_tags_tag '
