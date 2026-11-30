@@ -47,8 +47,9 @@ final cloudRuleBookProvider =
     if (providerRepo is LocalRepository) {
       final all = await providerRepo.getAllCategories();
       final pickerScope = await providerRepo.db.loadLedgerPickerContext(id);
-      local.addAll(providerRepo.db
-          .filterCategoriesForLedger(all, pickerScope, topLevelOnly: false));
+      final filtered = await providerRepo.db
+          .filterCategoriesForLedger(all, pickerScope, topLevelOnly: false);
+      local.addAll(filtered);
     }
     final syncIdById = <int, String>{
       for (final c in local)
