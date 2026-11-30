@@ -2969,5 +2969,19 @@
         "type": "int"
       }
     }
-  }
+  },
+  "categoryCopyFromLedger": "Скопировать из другого журнала",
+  "categoryCopyFromLedgerTitle": "Выберите журнал-источник",
+  "categoryCopyFromLedgerNote": "Копируются только категории (основные и подкатегории); записи и бюджеты не копируются.",
+  "categoryCopyFromLedgerCount": "Категорий: {count}",
+  "categoryCopyFromLedgerDone": "Скопировано категорий: {count}",
+  "categoryCopyFromLedgerNoSource": "В других журналах пока нет категорий. Сначала создайте их в другом журнале.",
+  "cloudBeeCountCloudAltUrlLabel": "Дополнительные адреса",
+  "cloudBeeCountCloudAltUrlHint": "По одному в строке, например https://pgy.example.com",
+  "cloudBeeCountCloudAltUrlHelper": "Нажмите адрес, чтобы подставить его в поле, и сохраните — только тогда произойдёт переключение. Количество не ограничено.",
+  "cloudBeeCountCloudUnreachableTitle": "Адрес недоступен",
+  "cloudBeeCountCloudUnreachableMessage": "Сейчас этот адрес недоступен. Всё равно сохраним и переключимся; вернуться можно в настройках облака.",
+  "cloudBeeCountCloudSwitching": "Переключение сервера…",
+  "cloudBeeCountCloudSwitched": "Переключено на {url}",
+  "cloudBeeCountCloudBusyMessage": "Синхронизация ещё идёт. Всё равно переключить?"
 }

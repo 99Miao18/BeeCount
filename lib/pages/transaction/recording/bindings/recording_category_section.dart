@@ -19,6 +19,7 @@ import '../../../../providers/shared_ledger_providers.dart';
 import '../../../../utils/category_utils.dart';
 import '../../../../utils/shared_ledger_picker_filter.dart';
 import '../../../shared/resources/bindings/category_icon_badge.dart';
+import '../../../shared/resources/bindings/category_copy_sheet.dart';
 
 final recordingCategoriesProvider = FutureProvider.autoDispose
     .family<List<Category>, ({int ledgerId, String kind})>((ref, query) async {
@@ -245,6 +246,21 @@ class _RecordingCategorySectionState
   bool _fallbackPending = false;
   VoidCallback? _detailsAction;
 
+  /// 刚点中、还没保存的分类。
+  ///
+  /// 需求：选了新分类要**立刻**排到第一格，不能等保存后 prefs 落盘。这里只
+  /// 影响排序，不写 prefs——点了但最后没保存，不该算「用过」。
+  Category? _pendingCategory;
+
+  @override
+  void didUpdateWidget(covariant RecordingCategorySection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ledgerId != widget.ledgerId ||
+        oldWidget.kind != widget.kind) {
+      _pendingCategory = null;
+    }
+  }
+
   void _placeMoreInDetails(bool show) {
     final target = widget.moreInDetails;
     if (target == null) return;
@@ -263,7 +279,7 @@ class _RecordingCategorySectionState
   Future<void> _manage({bool create = false}) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => create
-            ? CategoryEditPage(kind: widget.kind)
+            ? CategoryEditPage(kind: widget.kind, ledgerId: widget.ledgerId)
             : CategoryManagePage(
                 initialTabIndex: widget.kind == 'expense' ? 0 : 1)));
     if (mounted) {
@@ -335,6 +351,7 @@ class _RecordingCategorySectionState
                       }))),
     );
     if (result != null && mounted) {
+      setState(() => _pendingCategory = result);
       widget.onSelected(result);
     }
   }
@@ -380,6 +397,7 @@ class _RecordingCategorySectionState
       }),
     );
     if (picked != null && mounted) {
+      setState(() => _pendingCategory = picked);
       widget.onSelected(picked);
     }
   }
@@ -411,8 +429,9 @@ class _RecordingCategorySectionState
     List<Category> parents,
     List<Category> all,
     List<RecordingCategoryUsageRow> usage,
-    List<Map<String, dynamic>> recentRefs,
-  ) {
+    List<Map<String, dynamic>> recentRefs, {
+    Category? pinned,
+  }) {
     const recentSlots = 3;
     final byId = {for (final c in all) c.id: c};
     final bySyncId = <String, Category>{};
@@ -501,8 +520,22 @@ class _RecordingCategorySectionState
       return (baseIndex[a.id] ?? 0) - (baseIndex[b.id] ?? 0);
     });
 
+    // 4. 刚点中但还没保存的分类：占第一格，其余顺延（第 3 个被挤出）。
+    //    小圆点仍标在「真正上次用过」的那一格，避免让人误以为已经存过。
+    final lastUsed = recent.firstOrNull;
+    final pin = pinned != null && usable(pinned) ? pinned : null;
+    if (pin != null) {
+      recent.removeWhere((c) => c.id == pin.id);
+      recent.insert(0, pin);
+      if (recent.length > recentSlots) {
+        recent.removeRange(recentSlots, recent.length);
+      }
+      // 已在「其余」里出现过的，去掉避免重复渲染同一格。
+      rest.removeWhere((c) => c.id == pin.id);
+    }
+
     return (
-      last: recent.firstOrNull,
+      last: lastUsed,
       recent: recent,
       ranked: <Category>[...recent, ...rest],
     );
@@ -541,7 +574,8 @@ class _RecordingCategorySectionState
         ? activeParent == category.id
         : widget.selectedId == category.id;
     // 定制：前 3 格 = 最近用过的分类，其余按使用频次排序（无历史即默认顺序）。
-    final ranking = _rankCategories(parents, all, usage, recentRefs);
+    final ranking = _rankCategories(parents, all, usage, recentRefs,
+        pinned: _pendingCategory);
     final lastCategory = ranking.last;
     final rankSource = widget.showAll ? parents : ranking.ranked;
     String label(Category category) =>
@@ -620,6 +654,7 @@ class _RecordingCategorySectionState
         ),
         onTap: () {
           if (children.isEmpty) {
+            setState(() => _pendingCategory = category);
             widget.onSelected(category);
           } else {
             unawaited(_openChildren(category, children));
@@ -720,10 +755,13 @@ class _RecordingCategorySectionState
             child: SingleChildScrollView(
               child: Column(children: [
                 Text(l10n.categoryEmpty),
-                TextButton.icon(
-                  onPressed: () => _manage(create: true),
-                  icon: const Icon(Icons.add),
-                  label: Text(l10n.categoryNew),
+                // 空账本：新建分类 or 从别的账本整套复制（v38 迁移把老分类
+                // 全归了第一个账本，其余账本需要一键补回来）。
+                CategoryEmptyActions(
+                  ledgerId: widget.ledgerId,
+                  kind: widget.kind,
+                  onChanged: () =>
+                      ref.invalidate(recordingCategoriesProvider(query)),
                 ),
               ]),
             ),

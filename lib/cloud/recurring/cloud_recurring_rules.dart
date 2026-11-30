@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/db.dart';
 import '../../data/repositories/local/local_repository.dart';
 import '../../providers.dart';
+import '../../services/system/logger_service.dart';
 import '../../utils/shared_ledger_picker_filter.dart';
 
 import 'recurring_handoff.dart';
@@ -34,7 +35,9 @@ final cloudRuleBookProvider =
   final external = ledger.syncId ?? id.toString();
   final scope = ruleScope(api, user.id, external);
   final prefs = await SharedPreferences.getInstance();
-  final key = 'recurring-cache.$scope';
+  // v2：分类改为「只取当前账本」后，旧缓存里可能存着别的账本的分类合集，
+  // 换个 key 让它自然失效，避免升级后仍看到串账本的列表。
+  final key = 'recurring-cache.v2.$scope';
   late final RuleJson response;
   try {
     response = await api.recurringRules(external);
@@ -66,19 +69,12 @@ final cloudRuleBookProvider =
             'parent_id': c.parentId == null ? null : syncIdById[c.parentId],
           }
     ];
-    // 本地分类还没回填 syncId（刚建、尚未同步）时退回云端全量，避免选择器为空。
-    response['categories'] = localOptions.isNotEmpty
-        ? localOptions
-        : [
-            for (final c in refs.categories)
-              {
-                'id': c.syncId,
-                'name': c.name,
-                'kind': c.kind,
-                'icon': c.icon,
-                'parent_id': c.parentSyncId,
-              }
-          ];
+    // 定制：分类严格属于账本。本地没有分类就是没有——绝不回退到 shared
+    // resources 的全集（那会把别的账本的分类混进来，选择器里叠成一堆）。
+    // 空账本由编辑器显示「新建 / 从其他账本复制」空态。
+    response['categories'] = localOptions;
+    logger.debug('CloudRecurring',
+        '分类选项 账本=$id 本地=${local.length} 有syncId=${localOptions.length} 云端=${refs.categories.length} 采用=${localOptions.length}');
     response['accounts'] = [
       for (final a in refs.accounts)
         {'id': a.syncId, 'name': a.name, 'currency': a.currency}

@@ -15,6 +15,10 @@ mixin _CategoryEditActions on ConsumerState<CategoryEditPage> {
   BeeCategoryIconSource _iconSource = BeeCategoryIconSource.preset;
   db.Category? _parent;
   bool get isEditing => widget.category != null;
+
+  /// 定制：显式传入的账本优先（跨账本场景），否则用当前激活账本。
+  int get _targetLedgerId =>
+      widget.ledgerId ?? ref.read(currentLedgerIdProvider);
   @override
   void initState() {
     super.initState();
@@ -74,7 +78,7 @@ mixin _CategoryEditActions on ConsumerState<CategoryEditPage> {
           name: name,
           kind: widget.kind,
           excludeId: widget.category?.id,
-          ledgerId: ref.read(currentLedgerIdProvider));
+          ledgerId: _targetLedgerId);
       if (mounted && name == _nameController.text.trim()) {
         setState(() => _duplicate = result);
       }
@@ -100,7 +104,7 @@ mixin _CategoryEditActions on ConsumerState<CategoryEditPage> {
       // 自带一整套模板分类，不过滤的话「餐饮」「大交通」会按账本数量重复
       // 堆成一长串，用户根本分不清哪个是当前账本的。
       if (repo is LocalRepository) {
-        final ledgerId = ref.read(currentLedgerIdProvider);
+        final ledgerId = _targetLedgerId;
         all = all.where((c) => c.ledgerId == ledgerId).toList();
       }
       return Future.wait(all.map((c) async {
@@ -206,7 +210,7 @@ mixin _CategoryEditActions on ConsumerState<CategoryEditPage> {
           name: name,
           kind: widget.kind,
           excludeId: widget.category?.id,
-          ledgerId: ref.read(currentLedgerIdProvider))) {
+          ledgerId: _targetLedgerId)) {
         if (mounted) {
           setState(() => _duplicate = true);
           await _message(l.categorySaveError, l.categoryNameDuplicate);
@@ -222,12 +226,12 @@ mixin _CategoryEditActions on ConsumerState<CategoryEditPage> {
                     name: name,
                     kind: widget.kind,
                     icon: _icon,
-                    ledgerId: ref.read(currentLedgerIdProvider))
+                    ledgerId: _targetLedgerId)
                 : await repo.createCategory(
                     name: name,
                     kind: widget.kind,
                     icon: _icon,
-                    ledgerId: ref.read(currentLedgerIdProvider)));
+                    ledgerId: _targetLedgerId));
         if (_iconSource == BeeCategoryIconSource.custom && _newImage) {
           // Promotion may remove the temporary crop; retain its saved path for a
           // retry if a later database operation rolls back. Never remove old or
@@ -273,7 +277,7 @@ mixin _CategoryEditActions on ConsumerState<CategoryEditPage> {
   void _refresh() {
     ref.invalidate(categoriesProvider);
     if (widget.kind == 'transfer') ref.invalidate(transferCategoryProvider);
-    final ledgerId = ref.read(currentLedgerIdProvider);
+    final ledgerId = _targetLedgerId;
     if (ledgerId > 0) unawaited(PostProcessor.sync(ref, ledgerId: ledgerId));
   }
 

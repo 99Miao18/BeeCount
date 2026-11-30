@@ -200,6 +200,13 @@ class ActiveCloudRuntime {
 
   Future<void> close() => _closeFuture ??= _close();
 
+  /// 切服务器地址前等当前同步批次自然结束；local / 未登录直接返回 true。
+  Future<bool> waitSyncIdle({Duration timeout = const Duration(seconds: 5)}) {
+    final engine = syncEngine;
+    if (engine == null) return Future.value(true);
+    return engine.waitForIdle(timeout: timeout);
+  }
+
   Future<void> _close() async {
     final closeBindings = _syncBindingsClose;
     _syncBindingsClose = null;

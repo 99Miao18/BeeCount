@@ -21,6 +21,7 @@ import '../../../services/data/recurring_transaction_service.dart';
 import '../../../utils/category_utils.dart';
 import '../../../utils/currencies.dart';
 import '../../shared/resources/bindings/category_icon_glyph.dart';
+import '../../shared/resources/bindings/category_copy_sheet.dart';
 import '../../shared/currency/currency_flag.dart';
 import '../../shared/selectors/currency_picker_sheet.dart';
 import '../../shared/selectors/ledger_selector_dialog.dart';
@@ -186,10 +187,52 @@ class _CloudRuleEditorState extends ConsumerState<CloudRuleEditor> {
     if (mounted && !busy) updateDraft(() {});
   }
 
+  /// 分类 / 账户都来自 Cloud 快照。新建或复制分类后必须重新取一次，
+  /// 否则本页候选还是打开时的旧快照（用户会以为没建成功）。
+  Future<void> reloadBook() async {
+    final id = book.ledger.id;
+    ref.invalidate(cloudRuleBookProvider(id));
+    try {
+      final next = await ref.read(cloudRuleBookProvider(id).future);
+      if (mounted) setState(() => book = next);
+    } catch (_) {
+      // 离线时拿不到就用旧快照，不阻塞页面。
+    }
+  }
+
+  /// 当前账本没有任何分类：不给网格，直接给「新建」和「从其他账本复制」。
+  Future<void> showEmptyCategories() async {
+    final l10n = l;
+    final changed = await showBeeSheet<bool>(
+      context,
+      title: type == 'income' ? l10n.categoryIncome : l10n.categoryExpense,
+      child: Builder(builder: (sheetContext) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(l10n.categoryEmpty, textAlign: TextAlign.center),
+            const SizedBox(height: 8),
+            CategoryEmptyActions(
+              ledgerId: book.ledger.id,
+              kind: type,
+              // 建完 / 复制完先关掉这层，回到编辑器再刷新候选。
+              onChanged: () => Navigator.of(sheetContext).pop(true),
+            ),
+          ]),
+        );
+      }),
+    );
+    if (changed == true && mounted) await reloadBook();
+  }
+
   Future<void> selectCategory() async {
     FocusManager.instance.primaryFocus?.unfocus();
     final entries =
         book.options('categories').where((r) => r['kind'] == type).toList();
+    if (entries.isEmpty) {
+      await showEmptyCategories();
+      return;
+    }
     final ids = entries.map((r) => r['id']).toSet();
     BeeCategoryChoice choice(RuleJson entry, {bool includeChildren = false}) {
       final children = includeChildren

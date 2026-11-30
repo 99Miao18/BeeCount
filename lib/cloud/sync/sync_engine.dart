@@ -194,6 +194,30 @@ class SyncEngine implements app.SyncService {
   final Map<int, Completer<({int inserted, int deletedDup})>>
       _fullPullInFlight = {};
 
+  /// 还有同步任务在跑吗（push / pull / 周期规则 / 账本列表）。
+  bool get hasPendingSync =>
+      _pushInFlight.isNotEmpty ||
+      _fullPushInFlight.isNotEmpty ||
+      _userGlobalPushInFlight != null ||
+      _pullInFlight != null ||
+      _fullPullInFlight.isNotEmpty ||
+      _recurringInFlight.isNotEmpty ||
+      _syncLedgersInFlight != null;
+
+  /// 等当前批次**自然结束**，不打断、不取消（切服务器地址前调用）。
+  ///
+  /// 返回 true = 已经空闲，false = 等到 [timeout] 仍在忙。刻意不抛异常：
+  /// 调用方（切地址）只需要知道「能不能安全地换掉整条运行时」。
+  Future<bool> waitForIdle(
+      {Duration timeout = const Duration(seconds: 5)}) async {
+    final deadline = DateTime.now().add(timeout);
+    while (hasPendingSync) {
+      if (DateTime.now().isAfter(deadline)) return false;
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    }
+    return true;
+  }
+
   /// legacy 数据补 ChangeTracker 记录的一次性 flag。
   ///
   /// 历史:v19 migration 给老 account/category/tag 回填了 syncId,但**没在

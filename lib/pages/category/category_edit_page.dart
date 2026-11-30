@@ -28,9 +28,17 @@ const double iconChoiceExtent = 36;
 
 class CategoryEditPage extends ConsumerStatefulWidget {
   const CategoryEditPage(
-      {super.key, this.category, required this.kind, this.parentCategory});
+      {super.key,
+      this.category,
+      required this.kind,
+      this.parentCategory,
+      this.ledgerId});
   final db.Category? category, parentCategory;
   final String kind;
+
+  /// 定制：从「另一个账本」的场景（周期账单页顶部可切账本）进来时，必须显式
+  /// 传目标账本，否则会用当前激活账本建分类——建完回到原账本仍然是空的。
+  final int? ledgerId;
   @override
   ConsumerState<CategoryEditPage> createState() => _CategoryEditPageState();
 }

@@ -4002,5 +4002,19 @@
   "transactionMoveRemapCleared": "其中 {cleared} 筆在目標帳本沒有同名分類，已設為未分類",
   "cloudRecurringOfflineTitle": "暫時連不上 Cloud",
   "cloudRecurringOfflineHint": "可以先用本機規則記帳：規則存在本機，聯網後自動交給 Cloud 執行；交接完成前不會自動產生流水。",
-  "cloudRecurringCreateLocal": "新建本機規則"
+  "cloudRecurringCreateLocal": "新建本機規則",
+  "categoryCopyFromLedger": "從其他帳本複製",
+  "categoryCopyFromLedgerTitle": "選擇要複製分類的帳本",
+  "categoryCopyFromLedgerNote": "只複製該帳本的一級和二級分類，不影響帳目和預算。",
+  "categoryCopyFromLedgerCount": "{count} 個分類",
+  "categoryCopyFromLedgerDone": "已複製 {count} 個分類",
+  "categoryCopyFromLedgerNoSource": "其他帳本還沒有分類，先在別的帳本裡建好再複製。",
+  "cloudBeeCountCloudAltUrlLabel": "備用位址",
+  "cloudBeeCountCloudAltUrlHint": "每行一個，例如 https://pgy.example.com",
+  "cloudBeeCountCloudAltUrlHelper": "點位址即可填入上方輸入框，點儲存才真正切換；可以填任意多個。",
+  "cloudBeeCountCloudUnreachableTitle": "位址目前無法連線",
+  "cloudBeeCountCloudUnreachableMessage": "該位址目前連不上。仍會儲存並切換過去，之後隨時可以在雲端服務設定裡切回。",
+  "cloudBeeCountCloudSwitching": "正在切換伺服器…",
+  "cloudBeeCountCloudSwitched": "已切換到 {url}",
+  "cloudBeeCountCloudBusyMessage": "同步還在進行中，仍要切換嗎？"
 }

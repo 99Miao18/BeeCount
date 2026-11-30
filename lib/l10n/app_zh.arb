@@ -4696,5 +4696,19 @@
   "transactionMoveRemapCleared": "其中 {cleared} 笔在目标账本没有同名分类，已置为未分类",
   "cloudRecurringOfflineTitle": "暂时连不上 Cloud",
   "cloudRecurringOfflineHint": "可以先用本机规则记账：规则存在本机，联网后自动交给 Cloud 执行；交接完成前不会自动生成流水。",
-  "cloudRecurringCreateLocal": "新建本机规则"
+  "cloudRecurringCreateLocal": "新建本机规则",
+  "categoryCopyFromLedger": "从其他账本复制",
+  "categoryCopyFromLedgerTitle": "选择要复制分类的账本",
+  "categoryCopyFromLedgerNote": "只复制该账本的一级和二级分类，不影响账目和预算。",
+  "categoryCopyFromLedgerCount": "{count} 个分类",
+  "categoryCopyFromLedgerDone": "已复制 {count} 个分类",
+  "categoryCopyFromLedgerNoSource": "其他账本还没有分类，先在别的账本里建好再复制。",
+  "cloudBeeCountCloudAltUrlLabel": "备用地址",
+  "cloudBeeCountCloudAltUrlHint": "每行一个，例如 https://pgy.example.com",
+  "cloudBeeCountCloudAltUrlHelper": "点地址即可填入上方输入框，点保存才真正切换；可以填任意多个。",
+  "cloudBeeCountCloudUnreachableTitle": "地址当前不可达",
+  "cloudBeeCountCloudUnreachableMessage": "该地址当前连不上。仍会保存并切换过去，之后随时可以在云服务设置里切回。",
+  "cloudBeeCountCloudSwitching": "正在切换服务器…",
+  "cloudBeeCountCloudSwitched": "已切换到 {url}",
+  "cloudBeeCountCloudBusyMessage": "同步还在进行中，仍要切换吗？"
 }
