@@ -4710,5 +4710,12 @@
   "cloudBeeCountCloudUnreachableMessage": "该地址当前连不上。仍会保存并切换过去，之后随时可以在云服务设置里切回。",
   "cloudBeeCountCloudSwitching": "正在切换服务器…",
   "cloudBeeCountCloudSwitched": "已切换到 {url}",
-  "cloudBeeCountCloudBusyMessage": "同步还在进行中，仍要切换吗？"
+  "cloudBeeCountCloudBusyMessage": "同步还在进行中，仍要切换吗？",
+  "categoryIconAlignAction": "收支图标对齐",
+  "categoryIconAlignHint": "同名分类在支出和收入里各存一条记录，图标可能因此不一致。选一侧为准，另一侧会复制过去。",
+  "categoryIconAlignUseExpense": "以支出为准",
+  "categoryIconAlignUseIncome": "以收入为准",
+  "categoryIconAlignApply": "开始对齐",
+  "categoryIconAlignEmpty": "收支两侧图标已经一致",
+  "categoryIconAlignDone": "已对齐 {count} 组图标"
 }

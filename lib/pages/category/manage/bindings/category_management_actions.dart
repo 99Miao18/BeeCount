@@ -48,6 +48,10 @@ mixin _CategoryManagementActions on ConsumerState<CategoryManagePage> {
                 label: l.categoryNew,
                 icon: const BeeLineIcon('Plus')),
             BeeAction(
+                id: 'align_icons',
+                label: l.categoryIconAlignAction,
+                icon: const BeeLineIcon('ArrowLeftRight')),
+            BeeAction(
                 id: 'import',
                 label: l.categoryImport,
                 icon: const BeeLineIcon('Download')),
@@ -79,6 +83,10 @@ mixin _CategoryManagementActions on ConsumerState<CategoryManagePage> {
         break;
       case 'add':
         _addCategory();
+        break;
+      case 'align_icons':
+        await showCategoryIconAlignSheet(context, ref,
+            ledgerId: ref.read(currentLedgerIdProvider));
         break;
       case 'import':
         await _importCategories();

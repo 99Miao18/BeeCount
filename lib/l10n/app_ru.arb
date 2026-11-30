@@ -2983,5 +2983,12 @@
   "cloudBeeCountCloudUnreachableMessage": "Сейчас этот адрес недоступен. Всё равно сохраним и переключимся; вернуться можно в настройках облака.",
   "cloudBeeCountCloudSwitching": "Переключение сервера…",
   "cloudBeeCountCloudSwitched": "Переключено на {url}",
-  "cloudBeeCountCloudBusyMessage": "Синхронизация ещё идёт. Всё равно переключить?"
+  "cloudBeeCountCloudBusyMessage": "Синхронизация ещё идёт. Всё равно переключить?",
+  "categoryIconAlignAction": "Выровнять значки доходов и расходов",
+  "categoryIconAlignHint": "Одно и то же имя хранится дважды: в расходах и в доходах, поэтому значки могут расходиться. Выберите сторону-образец, вторая скопирует её значок.",
+  "categoryIconAlignUseExpense": "По расходам",
+  "categoryIconAlignUseIncome": "По доходам",
+  "categoryIconAlignApply": "Выровнять",
+  "categoryIconAlignEmpty": "Значки уже совпадают",
+  "categoryIconAlignDone": "Выровнено пар: {count}"
 }

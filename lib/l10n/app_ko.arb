@@ -2223,5 +2223,12 @@
   "cloudBeeCountCloudUnreachableMessage": "지금은 이 주소에 연결할 수 없습니다. 그래도 저장하고 전환하며, 언제든 클라우드 설정에서 되돌릴 수 있습니다.",
   "cloudBeeCountCloudSwitching": "서버 전환 중…",
   "cloudBeeCountCloudSwitched": "{url}(으)로 전환했습니다",
-  "cloudBeeCountCloudBusyMessage": "동기화가 아직 진행 중입니다. 그래도 전환할까요?"
+  "cloudBeeCountCloudBusyMessage": "동기화가 아직 진행 중입니다. 그래도 전환할까요?",
+  "categoryIconAlignAction": "수입·지출 아이콘 맞추기",
+  "categoryIconAlignHint": "같은 이름이 지출과 수입에 각각 저장되어 아이콘이 달라질 수 있습니다. 기준이 될 쪽을 고르면 반대쪽이 복사합니다.",
+  "categoryIconAlignUseExpense": "지출 기준",
+  "categoryIconAlignUseIncome": "수입 기준",
+  "categoryIconAlignApply": "맞추기",
+  "categoryIconAlignEmpty": "양쪽 아이콘이 이미 같습니다",
+  "categoryIconAlignDone": "아이콘 {count}쌍 정렬 완료"
 }

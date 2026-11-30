@@ -5688,5 +5688,19 @@
       }
     }
   },
-  "cloudBeeCountCloudBusyMessage": "A sync is still running. Switch anyway?"
+  "cloudBeeCountCloudBusyMessage": "A sync is still running. Switch anyway?",
+  "categoryIconAlignAction": "Align income & expense icons",
+  "categoryIconAlignHint": "The same name is stored twice, once under expense and once under income, so their icons drift apart. Pick the side to keep; the other side copies it.",
+  "categoryIconAlignUseExpense": "Keep expense",
+  "categoryIconAlignUseIncome": "Keep income",
+  "categoryIconAlignApply": "Align",
+  "categoryIconAlignEmpty": "Both sides already use the same icons",
+  "categoryIconAlignDone": "Aligned {count} category pairs",
+  "@categoryIconAlignDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

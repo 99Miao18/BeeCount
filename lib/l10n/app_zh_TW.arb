@@ -4016,5 +4016,12 @@
   "cloudBeeCountCloudUnreachableMessage": "該位址目前連不上。仍會儲存並切換過去，之後隨時可以在雲端服務設定裡切回。",
   "cloudBeeCountCloudSwitching": "正在切換伺服器…",
   "cloudBeeCountCloudSwitched": "已切換到 {url}",
-  "cloudBeeCountCloudBusyMessage": "同步還在進行中，仍要切換嗎？"
+  "cloudBeeCountCloudBusyMessage": "同步還在進行中，仍要切換嗎？",
+  "categoryIconAlignAction": "收支圖示對齊",
+  "categoryIconAlignHint": "同名分類在支出和收入裡各存一筆記錄，圖示可能因此不一致。選一側為準，另一側會複製過去。",
+  "categoryIconAlignUseExpense": "以支出為準",
+  "categoryIconAlignUseIncome": "以收入為準",
+  "categoryIconAlignApply": "開始對齊",
+  "categoryIconAlignEmpty": "收支兩側圖示已經一致",
+  "categoryIconAlignDone": "已對齊 {count} 組圖示"
 }
