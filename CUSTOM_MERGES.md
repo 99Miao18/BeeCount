@@ -52,12 +52,51 @@
 最后把定制独有的键（项目、回收站、离线周期规则等）追加回去。本次上游新增
 中文 175 键 / 英文 221 键；ko、ru 上游没提供那批新键，回退英文。
 
-### 待办（第二批，未合并）
+### 第二批（2026-11-30）
 
-| 上游提交 | 内容 | 备注 |
+| 上游提交 | 内容 | 处理方式 |
 | --- | --- | --- |
-| `dd494baf` #658 | AI 4.x 重构：按账本恢复会话、查账明细、记账确认与撤销；`_matchCategory` 改为同步 + `CategoryHierarchy` | 与我们的「父 / 子」路径候选耦合最重；**决策：保留「落未分类」，不启用上游的父分类歧义选择弹层** |
-| `5a168c3a` #664 | 桌面小组件 4.x | 只取 Android 侧（`android/` + `lib/widget`），`ios/BeeCountWidget` 整目录还原；新增 receiver 必须改成全限定类名（我们的 `applicationId` 带 `.dev.debug` 后缀） |
+| `dd494baf` #658 | AI 4.x：按账本恢复会话、查账快照与依据、记账确认与撤销回执、分类匹配改同步 + `CategoryHierarchy` | `git apply --reject`，3 处 `.rej` 手工收；定制决策全部保留（见下） |
+| `5a168c3a` #664 | 桌面小组件 4.x（8 类 14 尺寸、预览图、点击区域） | 只取 Android：`android/app/src` 整目录 + `lib/widget`（16 文件）+ 6 个无定制文件；`ios/` 一列不动 |
+
+**#658 的定制取舍**
+
+| 上游行为 | 我们的处理 |
+| --- | --- |
+| `BillCreationService._matchCategory` 改同步、父分类歧义时抛 `BillCategoryNeedsChoice` | 保留同步签名与 `hierarchy` 入参，但把我们的「剥叶子 / 归一化 / 进子树挑子类 / 唯一子类直取」重放进去；`requestCategoryChoice` 由调用方一律传 `false`（`local_agent_tools` 已改），挑不出来就落未分类 |
+| `_fallbackCategoryId` 找不到「其他」时取 `categories.last` | **保持定制版：返回 null（落未分类）**，绝不把账单记到无关分类 |
+| `getCategoriesByType(type)` 无账本参数 | 加可选 `ledgerId`，分类严格按账本取 |
+| `AIChatService.undoTransaction` 加账本身份校验 + 事务 | 采纳，但删除走 `deleteTransactionToTrash`（回收站），`BaseRepository` 上只有这个方法 |
+| `recording_save.dart` 引入 `_editExisting` 包裹（编辑时字段更新 + 标签/附件同事务） | 采纳；`TxAuthorService.markCreated/markEdited` 仍保持 `unawaited`（取云端 token 会卡保存按钮），另加分类最近使用记忆 |
+
+**#664 的处理**
+
+- `android/app/src`（113 文件，含预览 PNG）用 `git checkout cddb72c -- android/app/src` 整取。
+- `lib/widget/**` 定制提交数为 0，直接覆盖为 4.x；`widget_manager.dart` 大幅瘦身，旧的
+  `WidgetManager().updateAllWidgetsLocalized(...)` 全部换成 `updateAppWidget(ref)`
+  （`app.dart`、`ledger_actions.dart`、`transaction_move.dart`、`transaction_editor_page.dart`）。
+- `app.dart` 删掉 `didChangePlatformBrightness` override（4.x 由 `widget_provider` 内部处理明暗），
+  `_openPageForDeepLink` 改用 `AppLinkService.mainTabForOpenPage`。
+- `AndroidManifest.xml` 的 `.WidgetLocaleReceiver` 改成全限定
+  `com.tntlikely.beecount.WidgetLocaleReceiver`：custom 变体 `applicationId` 带 `.dev.debug`
+  后缀，相对类名在多 flavor 下解析不到 Kotlin 的 `com.tntlikely.beecount` 包。
+- `ios/` 一个文件都没动，iOS 小组件仍是旧渲染器（只用 Android，暂不管）。
+
+**语言包**：底本换成上游 `cddb72c8` 的 5 个 arb（含 #664），再把 #658 独有的键补进来
+（实际为 0，全部已在 main），最后覆盖定制文案（zh 8 键、en 7 键）并追加定制独有键
+（zh 40、en 42、zh_TW 28、ko 23、ru 24）。
+
+### 定制功能补充（2026-11-30）
+
+1. **记账页前 3 格 = 最近用过的分类**：新增
+   `recording_category_recent.<ledger>.<kind>`（prefs，JSON 数组，去重、最多 8 条，
+   共享账本另记 syncId），保存即写、保存即刷新；不足 3 个时用历史账目的
+   `MAX(t.id)` 补齐，老用户升级后首屏不跳默认顺序。
+2. **周期账单的分类只取当前账本**：`cloudRuleBookProvider` 不再直接用
+   `shared-resources` 返回的分类（那是账本可访问的全集，多账本同名分类会叠成一堆），
+   改走本地库 `filterCategoriesForLedger(loadLedgerPickerContext)`；本地分类都没有
+   syncId 时才退回云端全集。
+
 | `e20502e0` #661 | iOS 皮肤合集购买与全屏试穿 | 与 Android 无关，不合并 |
 | `cddb72c8` #668 | iOS 付费皮肤构建开关（CI） | 与 Android 无关，不合并 |
 

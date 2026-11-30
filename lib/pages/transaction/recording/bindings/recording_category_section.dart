@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:beecount_business_ui/beecount_business_ui.dart';
@@ -6,6 +7,7 @@ import 'package:beecount_ui/beecount_ui.dart';
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../data/db.dart';
 import '../../../../data/repositories/local/local_repository.dart';
@@ -108,6 +110,69 @@ final recordingCategoryUsageProvider = FutureProvider.autoDispose
         lastTxId: (row.data['last_tx_id'] as num?)?.toInt() ?? 0,
       ),
   ];
+});
+
+/// 记账页「最近用过的分类」的存储键。按「账本 + 收/支」分开，
+/// 与账户记忆（recordingAccountMemoryKey）同一套命名。
+String recordingCategoryRecentKey(int ledgerId, String kind) =>
+    'recording_category_recent.$ledgerId.$kind';
+
+/// 解码上次写入的最近分类列表。坏数据一律当空，不让首屏崩。
+List<Map<String, dynamic>> decodeRecentCategories(String? raw) {
+  if (raw == null || raw.isEmpty) return const [];
+  try {
+    final list = jsonDecode(raw);
+    if (list is! List) return const [];
+    return [
+      for (final entry in list)
+        if (entry is Map) entry.cast<String, dynamic>()
+    ];
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// 保存时把这次用的分类提到记忆列表最前（去重，最多 8 个）。
+///
+/// 共享账本的分类是临时 id（<0），跨会话不可靠，所以同时记下 syncId，
+/// 读回来时先用 id、再按 syncId 映射。
+Future<void> rememberRecentCategory(
+    int ledgerId, String kind, Category category) async {
+  final prefs = await SharedPreferences.getInstance();
+  final key = recordingCategoryRecentKey(ledgerId, kind);
+  final existing = decodeRecentCategories(prefs.getString(key));
+  final syncId = category.syncId;
+  final entry = <String, dynamic>{
+    'id': category.id,
+    if (syncId != null && syncId.isNotEmpty) 'sync': syncId,
+  };
+  bool same(Map<String, dynamic> other) {
+    final otherSync = other['sync'];
+    if (syncId != null &&
+        syncId.isNotEmpty &&
+        otherSync is String &&
+        otherSync == syncId) {
+      return true;
+    }
+    return other['id'] == category.id;
+  }
+
+  final next = <Map<String, dynamic>>[
+    entry,
+    for (final other in existing)
+      if (!same(other)) other,
+  ];
+  await prefs.setString(
+      key, jsonEncode(next.take(8).toList(growable: false)));
+}
+
+/// 最近用过的分类（prefs 顺序 = 最近一次在最前）。空列表表示还没记过账。
+final recordingRecentCategoriesProvider = FutureProvider.autoDispose
+    .family<List<Map<String, dynamic>>, ({int ledgerId, String kind})>(
+        (ref, query) async {
+  final prefs = await SharedPreferences.getInstance();
+  return decodeRecentCategories(
+      prefs.getString(recordingCategoryRecentKey(query.ledgerId, query.kind)));
 });
 
 /// Compact presentation when the viewport cannot accommodate a full grid tile.
@@ -333,27 +398,34 @@ class _RecordingCategorySectionState
     );
   }
 
-  /// 定制：把「上次用过的分类」提到第一格，其余按使用频次排序。
+  /// 定制：前 3 格放「最近用过的分类」，其余按使用频次排序。
   ///
-  /// 返回 `(last: 上次分类, ranked: 排好序的父分类)`。
-  /// - 没有历史时 `last` 为 null、`ranked` 就是原顺序，即用户熟悉的默认分类；
-  /// - 上次用过的若是二级分类，第一格直接显示该二级（点一下即选中），
-  ///   它的父分类仍保留在后面的格子/「更多」里，方便换同族子类；
+  /// 返回 `(last: 最近一次用的, recent: 前 3 格, ranked: 排好序的全部)`。
+  /// - [recentRefs] 是 `rememberRecentCategory` 写下的列表（最近一次在最前），
+  ///   它随保存立刻更新，所以「刚记的这笔」不用等 SQL 聚合就能排到第一格；
+  /// - 老用户 / prefs 为空时，用历史账目的 `MAX(t.id)` 补齐到 3 个，升级后
+  ///   首屏仍是他们熟悉的顺序，不会突然掉回默认分类；
   /// - 频次取「近 [RecordingCategoryUsageRow.recentWindow] 次数 → 累计次数」，
   ///   父分类按自身 + 子分类合计，这样常记「餐饮/午餐」也会把「餐饮」顶上来。
-  ({Category? last, List<Category> ranked}) _rankCategories(
+  ({Category? last, List<Category> recent, List<Category> ranked}) _rankCategories(
     List<Category> parents,
     List<Category> all,
     List<RecordingCategoryUsageRow> usage,
+    List<Map<String, dynamic>> recentRefs,
   ) {
-    if (usage.isEmpty) return (last: null, ranked: parents);
-
+    const recentSlots = 3;
     final byId = {for (final c in all) c.id: c};
     final bySyncId = <String, Category>{};
     for (final category in all) {
       final syncId = category.syncId;
       if (syncId != null && syncId.isNotEmpty) bySyncId[syncId] = category;
     }
+    final parentIds = {for (final p in parents) p.id};
+
+    // 二级分类的父级已不存在时不进候选：点开也回不到它。
+    bool usable(Category category) =>
+        category.level == 1 || parentIds.contains(category.parentId);
+
     final stats = <int, _CategoryUsage>{};
     for (final row in usage) {
       final id = row.categoryId;
@@ -368,22 +440,39 @@ class _RecordingCategorySectionState
       if (row.lastTxId > stat.lastTxId) stat.lastTxId = row.lastTxId;
     }
 
-    final parentIds = {for (final p in parents) p.id};
-    Category? last;
-    var lastTxId = -1;
-    for (final entry in stats.entries) {
-      final category = byId[entry.key];
-      // 二级分类的父级已不存在时不进第一格：点开也回不到它。
-      if (category == null || (category.level != 1 &&
-          !parentIds.contains(category.parentId))) {
-        continue;
-      }
-      if (entry.value.lastTxId > lastTxId) {
-        lastTxId = entry.value.lastTxId;
-        last = category;
+    // 1. prefs 里的最近使用顺序（保存即写，实时性最好）
+    final recent = <Category>[];
+    void addRecent(Category? category) {
+      if (category == null || !usable(category)) return;
+      if (recent.length >= recentSlots) return;
+      if (recent.any((c) => c.id == category.id)) return;
+      recent.add(category);
+    }
+
+    for (final ref in recentRefs) {
+      final id = ref['id'];
+      final sync = ref['sync'];
+      addRecent((id is int ? byId[id] : null) ??
+          (sync is String && sync.isNotEmpty ? bySyncId[sync] : null));
+      if (recent.length >= recentSlots) break;
+    }
+
+    // 2. 不足 3 个：用历史账目里「最近写入」的几个补齐
+    if (recent.length < recentSlots) {
+      final byRecency = stats.entries
+          .map((entry) => (byId[entry.key], entry.value.lastTxId))
+          .where((pair) => pair.$1 != null)
+          .toList()
+        ..sort((a, b) => b.$2.compareTo(a.$2));
+      for (final pair in byRecency) {
+        if (recent.length >= recentSlots) break;
+        addRecent(pair.$1);
       }
     }
 
+    // 3. 其余父分类按频次排序（已在最近列表里的不重复）
+    final recentIds = {for (final c in recent) c.id};
+    final rest = parents.where((p) => !recentIds.contains(p.id)).toList();
     final childrenOf = <int, List<Category>>{};
     for (final category in all) {
       final parentId = category.parentId;
@@ -402,23 +491,21 @@ class _RecordingCategorySectionState
     final baseIndex = <int, int>{
       for (var i = 0; i < parents.length; i++) parents[i].id: i,
     };
-    final sorted = [...parents]..sort((a, b) {
-        final recent = aggregate(b, (s) => s.recent) -
-            aggregate(a, (s) => s.recent);
-        if (recent != 0) return recent;
-        final total =
-            aggregate(b, (s) => s.total) - aggregate(a, (s) => s.total);
-        if (total != 0) return total;
-        return (baseIndex[a.id] ?? 0) - (baseIndex[b.id] ?? 0);
-      });
+    rest.sort((a, b) {
+      final recentDelta =
+          aggregate(b, (s) => s.recent) - aggregate(a, (s) => s.recent);
+      if (recentDelta != 0) return recentDelta;
+      final totalDelta =
+          aggregate(b, (s) => s.total) - aggregate(a, (s) => s.total);
+      if (totalDelta != 0) return totalDelta;
+      return (baseIndex[a.id] ?? 0) - (baseIndex[b.id] ?? 0);
+    });
 
-    final lastCategory = last;
-    final ranked = <Category>[
-      if (lastCategory != null) lastCategory,
-      for (final parent in sorted)
-        if (lastCategory == null || parent.id != lastCategory.id) parent,
-    ];
-    return (last: lastCategory, ranked: ranked);
+    return (
+      last: recent.firstOrNull,
+      recent: recent,
+      ranked: <Category>[...recent, ...rest],
+    );
   }
 
   /// 记账页分类区：固定「4 列 × 2 排」，第 8 格恒为「更多」。
@@ -435,6 +522,7 @@ class _RecordingCategorySectionState
     List<Category> parents,
     bool narrow,
     List<RecordingCategoryUsageRow> usage,
+    List<Map<String, dynamic>> recentRefs,
   ) {
     const denseColumns = 5;
     const horizontalPadding = 13.0;
@@ -452,8 +540,8 @@ class _RecordingCategorySectionState
     bool tileSelected(Category category) => category.level == 1
         ? activeParent == category.id
         : widget.selectedId == category.id;
-    // 定制：第一格 = 上次用过的分类，其余按使用频次排序（无历史即默认顺序）。
-    final ranking = _rankCategories(parents, all, usage);
+    // 定制：前 3 格 = 最近用过的分类，其余按使用频次排序（无历史即默认顺序）。
+    final ranking = _rankCategories(parents, all, usage, recentRefs);
     final lastCategory = ranking.last;
     final rankSource = widget.showAll ? parents : ranking.ranked;
     String label(Category category) =>
@@ -647,9 +735,14 @@ class _RecordingCategorySectionState
             ? const <RecordingCategoryUsageRow>[]
             : ref.watch(recordingCategoryUsageProvider(query)).valueOrNull ??
                 const <RecordingCategoryUsageRow>[];
+        // 最近用过的分类：prefs 读不到就退回 SQL 聚合，首屏不空。
+        final recentRefs = widget.showAll
+            ? const <Map<String, dynamic>>[]
+            : ref.watch(recordingRecentCategoriesProvider(query)).valueOrNull ??
+                const <Map<String, dynamic>>[];
         return LayoutBuilder(
-          builder: (context, box) =>
-              _categoryGrid(context, box, all, parents, narrow, usage),
+          builder: (context, box) => _categoryGrid(
+              context, box, all, parents, narrow, usage, recentRefs),
         );
       },
     );

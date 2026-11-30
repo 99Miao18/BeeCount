@@ -208,6 +208,16 @@ class _CloudRuleEditorState extends ConsumerState<CloudRuleEditor> {
       );
     }
 
+    // 定制：parent_id 为空、或指向不在候选集合里的父，都按顶级处理；
+    // 同一 id 只保留一次，避免同名分类在网格里叠成好几排。
+    final seenIds = <String>{};
+    final topLevel = <RuleJson>[
+      for (final entry in entries)
+        if (!ids.contains(entry['parent_id']) &&
+            seenIds.add('${entry['id']}'))
+          entry
+    ];
+
     final selected = await showBeeDialog<String>(
       context,
       title: type == 'income' ? l.categoryIncome : l.categoryExpense,
@@ -219,8 +229,7 @@ class _CloudRuleEditorState extends ConsumerState<CloudRuleEditor> {
                     MediaQuery.viewPaddingOf(context).vertical) *
                 .62),
         child: BeeCategoryPicker(
-          items: entries
-              .where((r) => !ids.contains(r['parent_id']))
+          items: topLevel
               .map((r) => choice(r, includeChildren: true))
               .toList(),
           selected: resource('category', 'categories')?['id'] as String?,

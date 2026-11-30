@@ -122,6 +122,14 @@
         </receiver>
 
         <!-- 桌面小组件 -->
+        <!-- 定制：写全限定类名。custom 变体带 applicationIdSuffix(.dev.debug)，
+             相对名在多 flavor 下解析不到 Kotlin 侧的 com.tntlikely.beecount 包。 -->
+        <receiver android:name="com.tntlikely.beecount.WidgetLocaleReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <receiver android:name="com.tntlikely.beecount.BeeCountWidgetProvider"
             android:label="@string/widget_name"
             android:exported="true">

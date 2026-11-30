@@ -23,7 +23,7 @@ import '../../services/billing/post_processor.dart';
 import '../../services/data/preset_ledger_seed.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers/budget_providers.dart';
-import '../../widget/widget_manager.dart';
+import '../../providers/widget_provider.dart';
 
 import 'package:beecount_business_ui/beecount_business_ui.dart';
 import '../shared/selectors/currency_picker_sheet.dart';
