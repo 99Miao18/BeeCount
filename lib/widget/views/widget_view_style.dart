@@ -7,7 +7,7 @@ import 'dart:math' as math;
 import 'package:beecount_ui/beecount_ui.dart' show BeeCardTheme;
 import 'package:flutter/material.dart';
 
-import '../../services/data/category_service.dart' show CategoryService;
+import '../../pages/shared/resources/bindings/category_icon_glyph.dart';
 import '../../theme.dart' show BeeTheme;
 
 const Color kWidgetHoney = BeeTheme.honeyGold;
@@ -222,8 +222,8 @@ bool widgetLooksLikeEmoji(String s) {
 }
 
 /// 分类图标兜底解析:`icon` 是 emoji 就直接画文字,否则交给
-/// `CategoryService.getCategoryIcon`(内部对不认识的 key / null 已兜底
-/// `Icons.category`,不会是空)。供 recent/dashboard 复用,见
+/// [CategoryIconGlyph](支持 `color:<Glyph>` 彩色图标 / 旧键 / lucide 名,
+/// 不认识的 key 兜底 Shapes)。供 recent/dashboard 复用,见
 /// [widgetLooksLikeEmoji] 文档。
 Widget widgetCategoryIcon({
   required String? icon,
@@ -233,7 +233,7 @@ Widget widgetCategoryIcon({
   if (icon != null && icon.isNotEmpty && widgetLooksLikeEmoji(icon)) {
     return Text(icon, style: TextStyle(fontSize: size * 0.9));
   }
-  return Icon(CategoryService.getCategoryIcon(icon), size: size, color: color);
+  return CategoryIconGlyph(icon: icon, size: size, color: color);
 }
 
 /// Shared net-worth trend for the asset cards and dashboard.
