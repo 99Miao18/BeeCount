@@ -6,6 +6,32 @@
 
 ---
 
+## 4.21.0 (2026-12-01)
+
+### 修复：桌面小组件整张卡片全透明
+
+**现象**：小组件能在选择器里添加，放到桌面后完全透明。收支速览、最近交易、综合仪表盘、快速记账、蜜蜂轨迹全部如此。
+
+**原因**：不是渲染问题（Flutter 渲染出的 PNG 完全正常），是小米 HyperOS 的 launcher 解析不了我们发过去的 RemoteViews。上游 #664 把原生原来用的 `setImageViewBitmap` 换成了 `Icon` + 双图标 `RemoteViews.setIcon(id, "setImageIcon", light, dark)`，这个 API 生成的是 `NightModeReflectionAction`（parcel `tag=30`），而 HyperOS 用 Rust 重写的解析器（`hyos_spawner`）不认识该 tag：
+
+```
+[RV_DESER] NightModeReflectionAction read_from_parcel failed: BAD_VALUE
+[RV_DESER] read_actions_from_parcel failed: BAD_VALUE
+[RV_DESER] RemoteViews::read_from_parcel FAILED (top-level)
+```
+
+反序列化一失败，**整份 RemoteViews 被丢弃**，卡片留在初始空布局 → 全透明。因为失败发生在 launcher 进程，App 侧完全无感：`onUpdate` 正常、`updateAppWidget` 返回成功、日志中心零报错。
+
+**修复**：`WidgetArtwork.kt` 改回 `setImageViewBitmap`（`BitmapReflectionAction`，任何 launcher 都支持），按当前深色/浅色模式只选一张，避免两张位图撞 launcher 单组件预算；`<API31` 两个 ImageView id 都设（深色布局换了 id）。`setImageViewIcon` / `setIcon(…)` 双图标写法全部移除，并在代码里留了禁止回退的注释。
+
+### 修复：小组件内分类图标改字体图标
+
+`widgetCategoryIcon` 之前走 `CategoryIconGlyph`，内部是 `SvgPicture.asset`（异步解码）。桌面小组件是**离屏同步渲染**，`build/layout` 完立刻 `toImage()`，那一帧 SVG 还是空的。改用字体图标 `Icon(IconData)`，并把 `color:<Lucide>` 经新增的 `CategoryIconStyle.legacyKeyOf()` 反查回旧持久化键，再按分类强调色着色。
+
+> 这两条一起构成硬约束，以后改小组件必须遵守：Flutter 侧不能出现任何异步资源（SVG / 网络图 / FutureBuilder），原生侧只能用 `setImageViewBitmap`。
+
+---
+
 ## 4.20.0 (2026-12-01)
 
 ### 修复：分类图标在多处仍显示旧图标

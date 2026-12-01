@@ -25,6 +25,23 @@ class CategoryIconStyle {
   static Color? accentOf(String? icon) =>
       isColored(icon) ? coloredAccents[glyphOf(icon)] : null;
 
+  /// 反查：lucide 名 → 旧持久化键。
+  ///
+  /// [CategoryIconGlyph] 画的是 SVG，而桌面小组件走 home_widget 的离屏
+  /// 同步渲染，那一帧拿不到异步资源，图标会空着。那边只能退到字体图标，
+  /// 需要先经这里还原成旧键才能命中 Material 映射，否则一律兜底成
+  /// `Icons.category`。多个旧键映射同一 lucide 名时取第一个。
+  static String? legacyKeyOf(String? glyph) =>
+      glyph == null ? null : _legacyByGlyph[glyph];
+
+  static final Map<String, String> _legacyByGlyph = () {
+    final map = <String, String>{};
+    for (final entry in categoryLineIconNames.entries) {
+      map.putIfAbsent(entry.value, () => entry.key);
+    }
+    return map;
+  }();
+
   /// 彩色组用到的固定色，键是 lucide 名，与存储值一一对应。
   static const Map<String, Color> coloredAccents = {
     'Utensils': Color(0xFFE8743B),

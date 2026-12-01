@@ -8,6 +8,7 @@ import 'package:beecount_ui/beecount_ui.dart' show BeeCardTheme;
 import 'package:flutter/material.dart';
 
 import '../../pages/shared/resources/bindings/category_icon_glyph.dart';
+import '../../services/data/category_service.dart';
 import '../../theme.dart' show BeeTheme;
 
 const Color kWidgetHoney = BeeTheme.honeyGold;
@@ -221,10 +222,15 @@ bool widgetLooksLikeEmoji(String s) {
   return codePoint > 0x2100;
 }
 
-/// 分类图标兜底解析:`icon` 是 emoji 就直接画文字,否则交给
-/// [CategoryIconGlyph](支持 `color:<Glyph>` 彩色图标 / 旧键 / lucide 名,
-/// 不认识的 key 兜底 Shapes)。供 recent/dashboard 复用,见
-/// [widgetLooksLikeEmoji] 文档。
+/// 分类图标解析（桌面小组件专用）。
+///
+/// 小组件走 `HomeWidget.renderFlutterWidget` 的离屏同步渲染，没有 500ms
+/// 那种缓冲；而 [CategoryIconGlyph] 画的是 `SvgPicture.asset`，资源异步
+/// 解码，那一帧还没画出来，图标就空着（apk20 真机表现）。所以这里退回
+/// 字体图标：`color:<Glyph>` / lucide 名先还原成旧持久化键命中 Material
+/// 映射，再按分类强调色着色，视觉上仍与 App 内一致。
+///
+/// 供 recent/quick_add 复用，见 [widgetLooksLikeEmoji] 文档。
 Widget widgetCategoryIcon({
   required String? icon,
   required Color color,
@@ -233,7 +239,21 @@ Widget widgetCategoryIcon({
   if (icon != null && icon.isNotEmpty && widgetLooksLikeEmoji(icon)) {
     return Text(icon, style: TextStyle(fontSize: size * 0.9));
   }
-  return CategoryIconGlyph(icon: icon, size: size, color: color);
+  return Icon(
+    widgetCategoryIconData(icon),
+    size: size,
+    color: CategoryIconStyle.accentOf(icon) ?? color,
+  );
+}
+
+/// 存库值 → Material 字体图标。认不出的一律兜底 `Icons.category`。
+IconData widgetCategoryIconData(String? icon) {
+  if (icon == null || icon.isEmpty) return Icons.category;
+  final glyph = CategoryIconStyle.isColored(icon)
+      ? icon.substring(CategoryIconStyle.prefix.length)
+      : icon;
+  return CategoryService.getCategoryIcon(
+      CategoryIconStyle.legacyKeyOf(glyph) ?? glyph);
 }
 
 /// Shared net-worth trend for the asset cards and dashboard.

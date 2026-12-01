@@ -6,8 +6,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.LocaleList
 import android.widget.RemoteViews
@@ -69,9 +70,7 @@ private fun Context.widgetLocales(): List<Locale> {
     return locales(LocaleList.getDefault())
 }
 
-// Transport compressed PNGs. Two decoded large cards can exceed the launcher's
-// per-widget bitmap budget, while the host only needs to decode one appearance.
-private fun readArtworkIcon(path: String?): Icon? {
+private fun readArtworkBitmap(path: String?): Bitmap? {
     if (path.isNullOrEmpty()) return null
     val bytes = try {
         File(path).readBytes()
@@ -81,29 +80,46 @@ private fun readArtworkIcon(path: String?): Icon? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    return Icon.createWithData(bytes, 0, bytes.size)
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
 }
 
+/**
+ * 注意：这里**不能**用 `setImageViewIcon` / `setIcon(id, "setImageIcon", light, dark)`。
+ *
+ * 后者生成的是 `NightModeReflectionAction`（parcel tag=30），小米 HyperOS 的
+ * launcher（`hyos_spawner` 的 Rust RemoteViews 解析器）不认识这个 tag：
+ *
+ *     [RV_DESER] NightModeReflectionAction read_from_parcel failed: BAD_VALUE
+ *     [RV_DESER] read_actions_from_parcel failed: BAD_VALUE
+ *     [RV_DESER] RemoteViews::read_from_parcel FAILED (top-level)
+ *
+ * 反序列化失败会让**整份 RemoteViews 被丢弃**，卡片停在初始空布局，表现为
+ * 「小组件全透明、App 侧无任何异常、updateAppWidget 返回成功」——极难排查。
+ * `setImageViewBitmap` 走的是最老的 BitmapReflectionAction，任何 launcher 都支持。
+ *
+ * 代价：只能按当前深色/浅色模式选一张图，用户切主题后要等下一次 update 才纠正。
+ */
 internal fun RemoteViews.setWidgetArtwork(context: Context, data: SharedPreferences, imageKey: String) {
     val artwork = WidgetArtwork.resolve(
         data.getString("$imageKey.appearance.v1", null), data.getString(imageKey, null), context.widgetLocales()
     )
     val fallback by lazy {
-        readArtworkIcon(artwork.fallback) ?: Icon.createWithResource(context, R.mipmap.ic_launcher)
+        readArtworkBitmap(artwork.fallback)
+            ?: BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher)
     }
-    fun icon(path: String?) = if (path == artwork.fallback) fallback else readArtworkIcon(path) ?: fallback
+    fun bitmap(path: String?) = if (path == artwork.fallback) fallback else readArtworkBitmap(path) ?: fallback
 
-    val light = icon(artwork.light)
-    val dark = if (artwork.light == artwork.dark) light else icon(artwork.dark)
+    val light = bitmap(artwork.light)
+    val dark = if (artwork.light == artwork.dark) light else bitmap(artwork.dark)
+    val night = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+        Configuration.UI_MODE_NIGHT_YES
     if (Build.VERSION.SDK_INT >= 31) {
-        // The launcher resolves this action in its own configuration on apply/reapply.
-        if (light === dark) setImageViewIcon(R.id.widget_image, light)
-        else setIcon(R.id.widget_image, "setImageIcon", light, dark)
+        // v31 起深色布局复用同一个 ID，直接按当前模式选一张。
+        setImageViewBitmap(R.id.widget_image, if (night) dark else light)
     } else {
-        // Before Android 12 the night-qualified layout gives the ImageView a different ID.
-        // When the launcher reinflates, only the action for its current view is applied.
-        setImageViewIcon(R.id.widget_image, light)
-        setImageViewIcon(R.id.widget_image_dark, dark)
+        // 更早的版本深色布局把 ImageView 换成另一个 ID，两个都设，inflate 时只会命中其一。
+        setImageViewBitmap(R.id.widget_image, light)
+        setImageViewBitmap(R.id.widget_image_dark, dark)
     }
 }
 
