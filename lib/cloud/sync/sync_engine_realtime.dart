@@ -1078,7 +1078,7 @@ extension SyncEngineRealtime on SyncEngine {
             '补历史成功 ledger=$ext (${row.name}) 应用 $applied 条交易/预算');
       } catch (e, st) {
         failed++;
-        logger.warning('SyncEngine',
+        logger.error('SyncEngine',
             '补历史失败 ledger=$ext (${row.name});下次启动重试', e, st);
       }
     }
