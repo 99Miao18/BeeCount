@@ -34,9 +34,13 @@ Future<void> persistRecordingDraft(
   if (ledgerId != ref.read(currentLedgerIdProvider)) {
     throw StateError('Ledger context changed during recording');
   }
+  // 定制：Editor 在共享账本下的分类列表已收敛为「本账本用过的」，用户可能刚
+  // 从「显示全部分类」里挑了某个还没用过的分类。synthetic 分类（id < 0）本身
+  // 就是合法的 SharedLedger 分类，不能因为展示层收敛就拦住保存。
+  final isSyntheticCategory = c.id < 0;
   final available = await ref.read(
       recordingCategoriesProvider((ledgerId: ledgerId, kind: kind)).future);
-  if (!available.any((entry) => entry.id == c.id)) {
+  if (!available.any((entry) => entry.id == c.id) && !isSyntheticCategory) {
     throw StateError('Selected category is no longer available');
   }
   final repo = ref.read(repositoryProvider);
@@ -44,7 +48,6 @@ Future<void> persistRecordingDraft(
   // §7 v25:Category 是来自 SharedLedger* 的 synthetic (id<0)时,
   // categoryId 留 null,override 走 syncId。同理对 account/toAccount。
   // res.accountId 可能也是 synthetic(Account picker 用同一规则)。
-  final isSyntheticCategory = c.id < 0;
   final isSyntheticAccount = res.accountId != null && res.accountId! < 0;
   final categoryIdForWrite = isSyntheticCategory ? null : c.id;
   // synthetic / picker 返 null 时账户 id 写 null。
