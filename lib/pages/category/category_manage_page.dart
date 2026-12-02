@@ -19,6 +19,7 @@ import '../../l10n/app_localizations.dart';
 import '../../utils/category_utils.dart';
 import 'category_edit_page.dart';
 import 'manage/bindings/category_icon_align_sheet.dart';
+import 'manage/bindings/category_maintenance_sheets.dart';
 
 part 'manage/bindings/category_management_actions.dart';
 part 'manage/bindings/category_management_bindings.dart';

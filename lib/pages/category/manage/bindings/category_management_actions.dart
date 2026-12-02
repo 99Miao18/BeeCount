@@ -52,6 +52,16 @@ mixin _CategoryManagementActions on ConsumerState<CategoryManagePage> {
                 label: l.categoryIconAlignAction,
                 icon: const BeeLineIcon('ArrowLeftRight')),
             BeeAction(
+                id: 'cleanup_orphan',
+                label: '清理无归属分类',
+                icon: const BeeLineIcon('Wrench'),
+                danger: true),
+            BeeAction(
+                id: 'rebind_category',
+                label: '账本内分类归属修正',
+                icon: const BeeLineIcon('GitMerge'),
+                danger: true),
+            BeeAction(
                 id: 'import',
                 label: l.categoryImport,
                 icon: const BeeLineIcon('Download')),
@@ -86,6 +96,13 @@ mixin _CategoryManagementActions on ConsumerState<CategoryManagePage> {
         break;
       case 'align_icons':
         await showCategoryIconAlignSheet(context, ref,
+            ledgerId: ref.read(currentLedgerIdProvider));
+        break;
+      case 'cleanup_orphan':
+        await showOrphanCategoryCleanupSheet(context, ref);
+        break;
+      case 'rebind_category':
+        await showCategoryRebindSheet(context, ref,
             ledgerId: ref.read(currentLedgerIdProvider));
         break;
       case 'import':

@@ -21,18 +21,60 @@ import '../../../../utils/shared_ledger_picker_filter.dart';
 import '../../../shared/resources/bindings/category_icon_badge.dart';
 import '../../../shared/resources/bindings/category_copy_sheet.dart';
 
+/// 定制：共享账本 Editor 记账时是否「显示全部分类」。
+///
+/// 默认 false —— 只列本账本用过的分类。原因是服务端 `/shared-resources` 按
+/// owner 返回分类、并不按账本过滤，镜像拉下来是 owner 全部账本的并集，直接全量
+/// 展开很容易在本账本里记进别的账本的分类。
+final recordingShowAllEditorCategoriesProvider =
+    StateProvider<bool>((ref) => false);
+
+/// 定制：当前账本「能否收敛」——Editor + 共享账本 + 至少记过一笔。
+/// 只用于决定记账页要不要给出「显示全部分类 / 只看本账本用过的」入口。
+final recordingCategoryNarrowingAvailableProvider = FutureProvider.autoDispose
+    .family<bool, ({int ledgerId, String kind})>((ref, query) async {
+  final repo = ref.watch(repositoryProvider);
+  if (repo is! LocalRepository) return false;
+  final scope = await repo.db.loadLedgerPickerContext(query.ledgerId);
+  if (scope == null || !scope.isEditorInShared) return false;
+  final used = await repo.db
+      .usedCategorySyncIdsForLedger(query.ledgerId, kind: query.kind);
+  return used.isNotEmpty;
+});
+
 final recordingCategoriesProvider = FutureProvider.autoDispose
     .family<List<Category>, ({int ledgerId, String kind})>((ref, query) async {
   ref.watch(sharedResourceRefreshProvider);
   ref.watch(syncGenerationProvider);
+  final showAll = ref.watch(recordingShowAllEditorCategoriesProvider);
   final repo = ref.watch(repositoryProvider);
   final all = (await repo.getAllCategories())
       .where((category) => category.kind == query.kind)
       .toList();
   if (repo is! LocalRepository) return all;
   final scope = await repo.db.loadLedgerPickerContext(query.ledgerId);
-  return repo.db.filterCategoriesForLedger(all, scope,
+  final visible = await repo.db.filterCategoriesForLedger(all, scope,
       kind: query.kind, topLevelOnly: false);
+  // 定制：Editor + 共享账本默认收敛到「本账本用过的分类」。
+  if (scope == null || !scope.isEditorInShared || showAll) return visible;
+  final used = await repo.db
+      .usedCategorySyncIdsForLedger(query.ledgerId, kind: query.kind);
+  if (used.isEmpty) return visible; // 还没记过账：退回全量，否则记不了第一笔
+  final byId = {for (final category in visible) category.id: category};
+  final keep = <int>{};
+  for (final category in visible) {
+    if (category.syncId == null || !used.contains(category.syncId)) continue;
+    keep.add(category.id);
+    // 二级分类要连带保留祖先链，否则父级被过滤掉后没法展开。
+    var parentId = category.parentId;
+    var guard = 0;
+    while (parentId != null && byId.containsKey(parentId) && guard++ < 8) {
+      keep.add(parentId);
+      parentId = byId[parentId]?.parentId;
+    }
+  }
+  final narrowed = visible.where((c) => keep.contains(c.id)).toList();
+  return narrowed.isEmpty ? visible : narrowed;
 });
 
 /// 记账页分类区的「上次选择 + 常用」统计（定制）。
@@ -310,6 +352,15 @@ class _RecordingCategorySectionState
                               onPressed: () => ref.invalidate(
                                   recordingCategoriesProvider(query)))),
                       data: (all) {
+                        // 定制：Editor 在共享账本下有历史记录时，给出
+                        // 「显示全部分类 / 只看本账本用过的」切换。
+                        final narrowAvailable = ref
+                                .watch(recordingCategoryNarrowingAvailableProvider(
+                                    query))
+                                .valueOrNull ??
+                            false;
+                        final showAllNow =
+                            ref.watch(recordingShowAllEditorCategoriesProvider);
                         BeeCategoryChoice choice(Category category,
                                 {bool withChildren = false}) =>
                             BeeCategoryChoice(
@@ -342,6 +393,19 @@ class _RecordingCategorySectionState
                                   onConfirm: (id) => Navigator.pop(sheetContext,
                                       all.firstWhere((c) => '${c.id}' == id)),
                                   onCancel: () => Navigator.pop(sheetContext))),
+                          if (narrowAvailable)
+                            TextButton.icon(
+                                onPressed: () {
+                                  ref
+                                      .read(
+                                          recordingShowAllEditorCategoriesProvider
+                                              .notifier)
+                                      .state = !showAllNow;
+                                },
+                                icon: const BeeLineIcon('ListFilter', size: 18),
+                                label: Text(showAllNow
+                                    ? '只看本账本用过的分类'
+                                    : '显示全部分类')),
                           TextButton.icon(
                               onPressed: _manage,
                               icon: const BeeLineIcon('SlidersHorizontal',

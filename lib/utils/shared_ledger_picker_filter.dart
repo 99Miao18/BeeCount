@@ -213,6 +213,42 @@ extension SharedLedgerPickerFilter on BeeDatabase {
     ];
   }
 
+  /// 定制：本账本在 Editor 视角下「实际用过的」分类 syncId 集合。
+  ///
+  /// Editor 在共享账本里记账时 `category_id` 为 null，分类身份落在
+  /// `category_sync_id_override`，所以只能从这里统计。Owner 侧的分类镜像来自
+  /// 服务端 `/shared-resources`（按 owner 而非按账本返回，即全部账本的并集），
+  /// 这个集合用来把记账页收敛到「本账本真的用过的那些」。
+  Future<Set<String>> usedCategorySyncIdsForLedger(
+    int ledgerId, {
+    String? kind,
+  }) async {
+    final hasKind = kind != null && kind.isNotEmpty;
+    final rows = await customSelect(
+      hasKind
+          ? '''
+        SELECT DISTINCT t.category_sync_id_override AS sid
+        FROM transactions t
+        WHERE t.ledger_id = ?
+          AND t.type = ?
+          AND t.category_sync_id_override IS NOT NULL
+          AND t.category_sync_id_override <> ''
+        '''
+          : '''
+        SELECT DISTINCT t.category_sync_id_override AS sid
+        FROM transactions t
+        WHERE t.ledger_id = ?
+          AND t.category_sync_id_override IS NOT NULL
+          AND t.category_sync_id_override <> ''
+        ''',
+      variables: hasKind
+          ? [Variable.withInt(ledgerId), Variable.withString(kind)]
+          : [Variable.withInt(ledgerId)],
+      readsFrom: {transactions},
+    ).get();
+    return {for (final row in rows) row.read<String>('sid')};
+  }
+
   /// 把 SharedLedgerCategory 转成 Category(synthetic id < 0,syncId 来自 Owner)。
   /// parent_sync_id 非空时,parentId = syntheticIdForSyncId(parent_sync_id),让
   /// picker 能识别 level=2 子分类的父级。
