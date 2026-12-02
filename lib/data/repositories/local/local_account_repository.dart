@@ -978,10 +978,14 @@ class LocalAccountRepository implements AccountRepository {
   }
 
   @override
-  Future<SharedLedgerAccount?> getSharedAccountBySyncId(String syncId) {
-    return (db.select(db.sharedLedgerAccounts)
+  Future<SharedLedgerAccount?> getSharedAccountBySyncId(String syncId) async {
+    // 镜像表主键是 (ledgerSyncId, syncId)：N 个共享账本下同一 syncId 有 N 行。
+    // 这里只要「这个名字/类型」，取任意一行等价；getSingleOrNull() 会抛
+    // Bad state: Too many elements。
+    final rows = await (db.select(db.sharedLedgerAccounts)
           ..where((t) => t.syncId.equals(syncId)))
-        .getSingleOrNull();
+        .get();
+    return rows.isEmpty ? null : rows.first;
   }
 
   @override

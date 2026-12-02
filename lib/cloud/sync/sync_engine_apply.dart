@@ -145,9 +145,14 @@ extension SyncEngineApplyExt on SyncEngine {
     if (categoryId == null &&
         rawCategoryId != null &&
         rawCategoryId.isNotEmpty) {
-      final shared = await (db.select(db.sharedLedgerCategories)
-            ..where((t) => t.syncId.equals(rawCategoryId)))
-          .getSingleOrNull();
+      // 镜像表主键是 (ledgerSyncId, syncId)，多账本共享时同 syncId 多行。
+      final shared = pickSharedMirrorRow(
+        await (db.select(db.sharedLedgerCategories)
+              ..where((t) => t.syncId.equals(rawCategoryId)))
+            .get(),
+        change.ledgerId,
+        (r) => r.ledgerSyncId,
+      );
       if (shared != null) categorySyncIdOverride = shared.syncId;
     }
 
@@ -160,9 +165,13 @@ extension SyncEngineApplyExt on SyncEngine {
         );
     String? accountSyncIdOverride;
     if (accountId == null && rawAccountId != null && rawAccountId.isNotEmpty) {
-      final shared = await (db.select(db.sharedLedgerAccounts)
-            ..where((t) => t.syncId.equals(rawAccountId)))
-          .getSingleOrNull();
+      final shared = pickSharedMirrorRow(
+        await (db.select(db.sharedLedgerAccounts)
+              ..where((t) => t.syncId.equals(rawAccountId)))
+            .get(),
+        change.ledgerId,
+        (r) => r.ledgerSyncId,
+      );
       if (shared != null) accountSyncIdOverride = shared.syncId;
     }
 
@@ -176,9 +185,13 @@ extension SyncEngineApplyExt on SyncEngine {
     if (toAccountId == null &&
         rawToAccountId != null &&
         rawToAccountId.isNotEmpty) {
-      final shared = await (db.select(db.sharedLedgerAccounts)
-            ..where((t) => t.syncId.equals(rawToAccountId)))
-          .getSingleOrNull();
+      final shared = pickSharedMirrorRow(
+        await (db.select(db.sharedLedgerAccounts)
+              ..where((t) => t.syncId.equals(rawToAccountId)))
+            .get(),
+        change.ledgerId,
+        (r) => r.ledgerSyncId,
+      );
       if (shared != null) toAccountSyncIdOverride = shared.syncId;
     }
 
@@ -272,7 +285,8 @@ extension SyncEngineApplyExt on SyncEngine {
         nativeAmount: nativeValue,
       ));
       // 更新标签和附件(existing 路径)
-      await _syncTransactionTags(existingId, syncId, payload);
+      await _syncTransactionTags(existingId, syncId, payload,
+          ledgerSyncId: change.ledgerId);
       await _syncTransactionAttachments(existingId, payload, removedFiles);
       logger.debug('SyncEngine', 'pull: 更新交易 $syncId');
     } else {
@@ -305,7 +319,8 @@ extension SyncEngineApplyExt on SyncEngine {
       // 写回 cache,后续同 syncId 的 update change 能命中
       activePullCache?.putTransaction(syncId, id, createdByUserId);
       // 同步标签和附件(新插入路径 — existing 必空,跳过相关 SELECT/DELETE)
-      await _syncTransactionTags(id, syncId, payload, isNewlyInserted: true);
+      await _syncTransactionTags(id, syncId, payload,
+          ledgerSyncId: change.ledgerId, isNewlyInserted: true);
       await _syncTransactionAttachments(id, payload, removedFiles,
           isNewlyInserted: true);
       logger.debug('SyncEngine', 'pull: 新增交易 $syncId');
@@ -898,6 +913,7 @@ extension SyncEngineApplyExt on SyncEngine {
     int transactionId,
     String txSyncId,
     Map<String, dynamic> payload, {
+    String? ledgerSyncId,
     bool isNewlyInserted = false,
   }) async {
     if (!payload.containsKey('tagIds') && !payload.containsKey('tags')) return;
@@ -943,9 +959,13 @@ extension SyncEngineApplyExt on SyncEngine {
           continue;
         }
         // 主表 miss → 查 SharedLedgerTags(Editor 视角看 Owner 的 tx 引用 Owner 的 tag)
-        final shared = await (db.select(db.sharedLedgerTags)
-              ..where((t) => t.syncId.equals(syncId)))
-            .getSingleOrNull();
+        final shared = pickSharedMirrorRow(
+          await (db.select(db.sharedLedgerTags)
+                ..where((t) => t.syncId.equals(syncId)))
+              .get(),
+          ledgerSyncId,
+          (r) => r.ledgerSyncId,
+        );
         if (shared != null) {
           overrideSyncIds.add(syncId);
           continue;

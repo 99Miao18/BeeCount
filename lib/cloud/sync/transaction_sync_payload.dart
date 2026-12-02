@@ -4,6 +4,28 @@ import '../../data/db.dart';
 import '../../services/system/logger_service.dart';
 import 'entity_serializer.dart';
 
+/// 从「共享账本镜像表」(SharedLedgerCategories/Accounts/Tags)按 syncId 取一行。
+///
+/// **为什么必须走这里**：这些表的主键是 `(ledgerSyncId, syncId)` —— 同一个
+/// Owner 的分类/账户/标签在 N 个共享账本下会有 **N 行**。只要按 syncId 单独
+/// 查就必然多行，`getSingleOrNull()` 会抛 `Bad state: Too many elements`，
+/// 直接把整轮 pull/push 打断（apk22 三账本共享后的真实故障：检测失败）。
+///
+/// 取值顺序：本账本那行 → 第一行。分类名/图标跨账本天然一致，取哪行都对。
+T? pickSharedMirrorRow<T>(
+  List<T> rows,
+  String? ledgerSyncId,
+  String Function(T) ledgerSyncIdOf,
+) {
+  if (rows.isEmpty) return null;
+  if (ledgerSyncId != null && ledgerSyncId.isNotEmpty) {
+    for (final row in rows) {
+      if (ledgerSyncIdOf(row) == ledgerSyncId) return row;
+    }
+  }
+  return rows.first;
+}
+
 Future<List<Map<String, dynamic>>> readTransactionSyncAttachments(
     BeeDatabase db, int transactionId) async {
   final txAttachments = await (db.select(db.transactionAttachments)
@@ -73,9 +95,14 @@ Future<Map<String, dynamic>> serializeTransactionForSync(
   String? finalCategoryName = cat?.name;
   String? finalCategoryKind = cat?.kind;
   if (finalCategorySyncId != null && finalCategorySyncId.isNotEmpty) {
-    final shared = await (db.select(db.sharedLedgerCategories)
-          ..where((t) => t.syncId.equals(finalCategorySyncId!)))
-        .getSingleOrNull();
+    // 多账本共享时同一 syncId 在镜像表里有多行 → 必须按账本挑，不能 getSingleOrNull。
+    final shared = pickSharedMirrorRow(
+      await (db.select(db.sharedLedgerCategories)
+            ..where((t) => t.syncId.equals(finalCategorySyncId!)))
+          .get(),
+      parentLedgerSyncId,
+      (r) => r.ledgerSyncId,
+    );
     if (shared != null) {
       finalCategoryName = shared.name;
       finalCategoryKind = shared.kind;
@@ -86,9 +113,13 @@ Future<Map<String, dynamic>> serializeTransactionForSync(
   String? finalAccountSyncId = tx.accountSyncIdOverride;
   String? finalAccountName = acc?.name;
   if (finalAccountSyncId != null && finalAccountSyncId.isNotEmpty) {
-    final shared = await (db.select(db.sharedLedgerAccounts)
-          ..where((t) => t.syncId.equals(finalAccountSyncId!)))
-        .getSingleOrNull();
+    final shared = pickSharedMirrorRow(
+      await (db.select(db.sharedLedgerAccounts)
+            ..where((t) => t.syncId.equals(finalAccountSyncId!)))
+          .get(),
+      parentLedgerSyncId,
+      (r) => r.ledgerSyncId,
+    );
     if (shared != null) {
       finalAccountName = shared.name;
     }
@@ -98,9 +129,13 @@ Future<Map<String, dynamic>> serializeTransactionForSync(
   String? finalToAccountSyncId = tx.toAccountSyncIdOverride;
   String? finalToAccountName = toAcc?.name;
   if (finalToAccountSyncId != null && finalToAccountSyncId.isNotEmpty) {
-    final shared = await (db.select(db.sharedLedgerAccounts)
-          ..where((t) => t.syncId.equals(finalToAccountSyncId!)))
-        .getSingleOrNull();
+    final shared = pickSharedMirrorRow(
+      await (db.select(db.sharedLedgerAccounts)
+            ..where((t) => t.syncId.equals(finalToAccountSyncId!)))
+          .get(),
+      parentLedgerSyncId,
+      (r) => r.ledgerSyncId,
+    );
     if (shared != null) {
       finalToAccountName = shared.name;
     }

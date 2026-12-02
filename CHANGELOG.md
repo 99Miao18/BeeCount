@@ -6,6 +6,29 @@
 
 ---
 
+## 4.23.0 (2026-12-02)
+
+### 修复：共享 2 个以上账本后同步报「Bad state: Too many elements」
+
+**现象**：Editor 侧共享了 3 个账本后，云同步页显示「检测失败：Bad state: Too many elements」，账本数据拉不下来。
+
+**根因**：`shared_ledger_categories` / `shared_ledger_accounts` / `shared_ledger_tags` 三张镜像表的**主键是 `(ledgerSyncId, syncId)`** —— 同一个 Owner 的分类/账户/标签，在 N 个共享账本下会存 **N 行**。而代码里有 6 处按 `syncId` 单独查这些表，用的是 `getSingleOrNull()`，一旦 N > 1 就抛 `StateError: Bad state: Too many elements`，把整轮 pull/push 打断。
+
+之前只共享 1 个账本时 N=1，所以一直没暴露；加到 3 个账本立刻必现。
+
+**修法**：新增 `pickSharedMirrorRow()`（`transaction_sync_payload.dart`），统一按「本账本那行 → 第一行」取值，6 处全部改用它：
+
+| 文件 | 位置 | 用途 |
+|---|---|---|
+| `lib/cloud/sync/sync_engine_apply.dart` | 分类 / account / toAccount 的 override 回填 | pull 应用交易 |
+| 同上 | `_syncTransactionTags` | tag override 回填（新增 `ledgerSyncId` 命名参数） |
+| `lib/cloud/sync/transaction_sync_payload.dart` | 分类 / account / toAccount 的冗余名字字段 | push 序列化交易 |
+| `lib/data/repositories/local/local_account_repository.dart` | `getSharedAccountBySyncId` | synthetic 账户反查 |
+
+**注意**：镜像表「按账本各存一套」是上游设计，本次不改；修的是「按 syncId 单独查」的写法。以后凡是查 `sharedLedger*` 都禁止用 `getSingleOrNull()`。
+
+---
+
 ## 4.22.0 (2026-12-02)
 
 ### 新增：分类管理里两个维护工具
