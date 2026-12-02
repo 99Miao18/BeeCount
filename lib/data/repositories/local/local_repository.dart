@@ -190,7 +190,11 @@ class LocalRepository extends BaseRepository {
       });
 
   @override
-  Future<void> deleteLedger(int id) async {
+  Future<void> deleteLedger(int id, {bool localOnly = false}) async {
+    if (localOnly) {
+      await _deleteLedgerLocalOnly(id);
+      return;
+    }
     if (changeTracker == null) {
       await _ledgerRepo.deleteLedger(id);
       return;
@@ -265,6 +269,42 @@ class LocalRepository extends BaseRepository {
           'deleteLedger($id) 已登记 ${txs.length} 条 transaction:delete + '
               '${budgets.length} 条 budget:delete + 1 条 ledger_snapshot:delete '
               '(ledgerSyncId=$ledgerSyncId)');
+    });
+  }
+
+  /// 纯本地删除：只清本地行，**绝不登记任何云端 delete change**。
+  ///
+  /// 「仅删除本地账本（保留云端备份）」必须走这里。修复前它复用 [deleteLedger]，
+  /// 会把 N 条 `transaction:delete` 登记进 outbox 推给服务端；服务端 push 路径
+  /// 只挡 `ledger` / `ledger_snapshot`，不挡 `transaction`，所以 Editor 角色的
+  /// 用户点一下就把 Owner 的云端交易真删光了，只剩一个空账本壳和永远推不上去的
+  /// `ledger_snapshot:delete`（`ledger_owner_required`）。
+  ///
+  /// 该账本下未结算的 local_changes 一并清掉：账本行都没了，这些 change 永远
+  /// 不会被调度（sync 按本地账本列表遍历），留着只会让「N 条未确认」永远不归零。
+  Future<void> _deleteLedgerLocalOnly(int id) async {
+    await db.transaction(() async {
+      final ledgerRow = await (db.select(db.ledgers)
+            ..where((l) => l.id.equals(id)))
+          .getSingleOrNull();
+      final ledgerSyncId = ledgerRow?.syncId;
+
+      final stranded = await (db.select(db.localChanges)
+            ..where((c) => c.ledgerId.equals(id)))
+          .get();
+      if (stranded.isNotEmpty) {
+        await (db.delete(db.localChanges)..where((c) => c.ledgerId.equals(id)))
+            .go();
+      }
+      // 子仓库 deleteLedger 只 cascade transactions + recurringTransactions，
+      // budgets 留着会成 ledgerId 悬空的孤儿行。
+      await (db.delete(db.budgets)..where((b) => b.ledgerId.equals(id))).go();
+      await _ledgerRepo.deleteLedger(id);
+
+      logger.info(
+          'LocalRepository',
+          'deleteLedger(localOnly) id=$id syncId=$ledgerSyncId 只清本地，'
+          '未上云的 ${stranded.length} 条 change 一并丢弃，云端未做任何改动');
     });
   }
 

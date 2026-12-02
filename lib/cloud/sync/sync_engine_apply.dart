@@ -16,6 +16,19 @@ extension SyncEngineApplyExt on SyncEngine {
   Future<bool> _applyRemoteChange(
       BeeCountCloudSyncChange change, Set<String> removedFiles,
       {bool authoritative = false, bool restoring = false}) async {
+    // 账本墓碑（ledger_snapshot + delete）优先处理，且绝不能被 _deferOrSkipRemote
+    // 延后：账本已经被删了，本地任何未推变更都失去意义；以前这里直接
+    // `return false` 跳过，对端只能靠 syncLedgersFromServer 的 GC1 兜底，
+    // WS 离线或列表没重拉时本地会一直留着一个删不掉的账本。
+    // 自己推上去的 delete 回声由 deviceId 检查挡掉。
+    if (change.entityType == 'ledger_snapshot' && change.action == 'delete') {
+      if (!restoring && change.updatedByDeviceId == await _getDeviceId()) {
+        return false;
+      }
+      await _applyLedgerTombstone(change, removedFiles);
+      return true;
+    }
+
     if (!authoritative) {
       if (!restoring && change.updatedByDeviceId == await _getDeviceId()) {
         return false;
@@ -53,7 +66,8 @@ extension SyncEngineApplyExt on SyncEngine {
         await _applyLedgerChange(change);
         return true;
       case 'ledger_snapshot':
-        // 全量快照在 fullPull 中处理，这里跳过
+        // 全量快照（action=upsert）在 hydrateLedgerFromServer / fullPull 里
+        // 处理，增量 pull 跳过；delete 已在方法开头按墓碑处理。
         return false;
       default:
         logger.warning('SyncEngine', '未知 entityType: ${change.entityType}');
@@ -62,6 +76,39 @@ extension SyncEngineApplyExt on SyncEngine {
   }
 
   // ==================== Apply 方法 ====================
+
+  /// 远端账本墓碑 → 主动清本地账本（交易 / 预算 / local_changes / 镜像表）。
+  ///
+  /// 服务端 push 路径目前只写墓碑（`_LEDGER_DELETE_DISPATCH` 没有 ledger
+  /// handler），所以这条 change 是 Editor 侧「Owner 删了账本」的主要信号。
+  /// 本地查不到该账本时只记日志：墓碑先于账本行到达是正常情况，后续
+  /// `syncLedgersFromServer` 的 GC1 会兜底。
+  Future<void> _applyLedgerTombstone(
+      BeeCountCloudSyncChange change, Set<String> removedFiles) async {
+    final externalId = change.entitySyncId;
+    if (externalId.isEmpty) return;
+    final localId = await _resolveLedgerIdBySyncId(externalId);
+    if (localId == null) {
+      logger.debug('SyncEngine', '账本墓碑 $externalId:本地无此账本,忽略');
+      return;
+    }
+    // 附件物理文件交给外层统一清理（按引用计数）：必须在删 DB 行之前收集。
+    final txIds = (await (db.select(db.transactions)
+              ..where((t) => t.ledgerId.equals(localId)))
+            .get())
+        .map((t) => t.id)
+        .toList();
+    if (txIds.isNotEmpty) {
+      final atts = await (db.select(db.transactionAttachments)
+            ..where((a) => a.transactionId.isIn(txIds)))
+          .get();
+      removedFiles.addAll(atts.map((a) => a.fileName));
+    }
+    await _purgeLocalLedgerByExternalId(externalId);
+    _emit(PullCompleted(ledgerId: externalId));
+    logger.info('SyncEngine',
+        '账本墓碑 $externalId(本地 id=$localId):已清本地账本及关联数据');
+  }
 
   Future<void> _applyTransactionChange(
       BeeCountCloudSyncChange change, Set<String> removedFiles) async {

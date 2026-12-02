@@ -59,7 +59,11 @@ abstract class LedgerRepository {
   Stream<Ledger?> watchLedger(int id);
 
   /// 删除账本（同时删除关联的所有交易）
-  Future<void> deleteLedger(int id);
+  ///
+  /// [localOnly] 为 true 时只清本地行、**不登记任何云端变更**：语义是「移除
+  /// 本机的这份副本，云端数据不动」。共享账本的 Editor 没有删账本权限，只能
+  /// 走这个口径；带 delete change 的删除会把云端交易真删光。
+  Future<void> deleteLedger(int id, {bool localOnly = false});
 
   /// 获取当前最大账本ID
   Future<int> getMaxLedgerId();

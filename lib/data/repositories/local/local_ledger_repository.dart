@@ -183,7 +183,9 @@ class LocalLedgerRepository implements LedgerRepository {
   }
 
   @override
-  Future<void> deleteLedger(int id) async {
+  Future<void> deleteLedger(int id, {bool localOnly = false}) async {
+    // 这里是行级硬删，本身就不登记 change；[localOnly] 只对上层聚合仓库
+    // （LocalRepository）有意义，此处忽略。
     // 先删除该账本下的所有交易与周期规则，再删除账本本身（防止残留孤儿周期规则）
     await db.transaction(() async {
       await (db.delete(db.transactions)..where((t) => t.ledgerId.equals(id)))

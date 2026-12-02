@@ -1230,6 +1230,20 @@ extension SyncEngineRealtime on SyncEngine {
     }
     // tx + tags + attachments 走级联;ledgers 行本身删
     await (db.delete(db.transactions)..where((t) => t.ledgerId.equals(localId))).go();
+    // 账本没了，预算行留着就是 ledgerId 悬空的孤儿。
+    await (db.delete(db.budgets)..where((b) => b.ledgerId.equals(localId))).go();
+    // 该账本的 local_changes 一并清掉：账本已不在本地，sync 按本地账本列表
+    // 遍历，这些 change 永远不会被调度，留着只会让「N 条未确认」永不归零。
+    final stranded = await (db.select(db.localChanges)
+          ..where((c) => c.ledgerId.equals(localId)))
+        .get();
+    if (stranded.isNotEmpty) {
+      await (db.delete(db.localChanges)
+            ..where((c) => c.ledgerId.equals(localId)))
+          .go();
+      logger.info('SyncEngine',
+          '清理账本 syncId=$ledgerExternalId 的 ${stranded.length} 条残留 local_change');
+    }
     await (db.delete(db.ledgers)..where((l) => l.id.equals(localId))).go();
     // SharedLedger* 镜像
     await (db.delete(db.ledgerMembers)

@@ -6,6 +6,26 @@
 
 ---
 
+## 4.25.0 (2026-12-03)
+
+### 修复：Editor 点「删除本地账本」会把共享账本的云端数据删光
+
+**现象**：共享账本里，Editor 长按账本 →「仅删除本地账本」，提示写的是「云端备份会保留，您可以随时恢复」，实际结果是云端交易被清空、账本壳还在、同步页常驻「N 条未确认」。
+
+**根因**：这个入口复用了 `repo.deleteLedger`，它不分入口，一律登记 `N 条 transaction:delete + budget:delete + 1 条 ledger_snapshot:delete`。服务端 push 路径只挡 `ledger` / `ledger_snapshot`（`push.py` 的 owner 校验），**不挡 transaction**，于是 Editor 的删除被逐条接受，云端投影被清空；那条 `ledger_snapshot:delete` 被拒 `ledger_owner_required`，永不 settle，每轮同步重推一次。
+
+**修法（三条）**：
+
+1. **Editor 不再有删除入口**，换成「退出账本」，直接进成员页走 `DELETE /members/{id}`（云端数据不动，本地由 `member_change.removed` 触发 purge）。这是 Editor 唯一正确的语义。
+2. **`deleteLedger(id, localOnly: true)` 成为纯本地操作**：只清本地行，不登记任何 change；账本下未结算的 `local_changes` 一并丢弃（账本行都没了，这些 change 永远不会被调度，留着只会让「未确认」永不归零），并顺手清掉悬空的 budgets。菜单口径同步收紧：**只有没上过云的本地账本**才显示这个入口——云端账本如果只删本地，下一次 `syncLedgersFromServer` 会把它按空账本重新 insert 回来，而补历史只对启动时「新 insert 的账本」跑一次，会留下一个永远补不回历史的空壳。云端账本因此只保留「删除账本」（Owner，云端一起删）。
+3. **客户端主动处理账本墓碑**：`ledger_snapshot` + `delete` 以前在 apply 里直接 `return false` 跳过，只要 `syncLedgersFromServer` 的 GC1 兜底；现在按墓碑立即 purge 本地账本（交易 / 预算 / local_changes / SharedLedger* 镜像 / 附件文件），且**不进** `_deferOrSkipRemote`（本地有未推变更时也不会被延后）。自己推上去的回声仍由 deviceId 挡掉。
+
+`_purgeLocalLedgerByExternalId` 同时补上 budgets 与残留 local_changes 的清理。
+
+**未并入本包**（服务端 Python，不在 APK 里）：push 路径补账本删除语义（现在只写墓碑，不 truncate / 不清成员）、`_is_ledger_deleted` 改为「存在墓碑即视为删除」（堵住 owner 事后改名把删掉的账本复活）。这两条要改 beecount-cloud 镜像，单独立项。
+
+---
+
 ## 4.24.0 (2026-12-03)
 
 ### 修复：加入共享账本后历史永远补不下来，界面却提示「已自动同步」
