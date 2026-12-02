@@ -37,6 +37,18 @@ class Ledgers extends Table {
   // 1=自然月。随 sync 跨设备(payload key `monthStartDay`,server 列
   // ledgers.month_start_day)。见 .docs/period-start-date/design.md。
   IntColumn get monthStartDay => integer().withDefault(const Constant(1))();
+
+  /// 定制 v41:本账本的历史交易是否已从云端「正式快照」补齐过。
+  ///
+  /// 普通 pull 用**每设备一个全局游标**,加入共享账本的时间晚于游标时,该账本
+  /// 的历史 change 永远落在游标之下 —— 增量永远返回「无新变更」,历史永远
+  /// 拉不到。补历史只有 `hydrateLedgerFromServer()` 这一条路,原本只在该账本
+  /// 「首次被 insert」时触发一次;首次失败(例如旧版本 apply 抛错)之后每次
+  /// 启动都是 inserted=0,就再也没有补的机会,界面却一直显示「已自动同步」。
+  ///
+  /// 这个标记让「补历史」变成可重试:成功才写时间,失败保持 null,下次启动
+  /// 再试。只对共享账本生效(见 `hydrateUnhydratedSharedLedgers`)。
+  DateTimeColumn get historyHydratedAt => dateTime().nullable()();
 }
 
 class Accounts extends Table {
@@ -555,7 +567,8 @@ class BeeDatabase extends _$BeeDatabase {
   @override
   // 版本对照（定制版）：v37 分类归属账本、v38 分类归并、v39 本地回收站，
   // 上游 v37（#660 local_changes 补丁字段）并入本文件的 v40，见 CUSTOM_MERGES.md。
-  int get schemaVersion => 40;
+  // v41：共享账本历史补全标记 history_hydrated_at（见 Ledgers 注释）。
+  int get schemaVersion => 41;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -1361,6 +1374,15 @@ class BeeDatabase extends _$BeeDatabase {
               await _addColumnIfMissing('local_changes', column.key,
                   'ALTER TABLE local_changes ADD COLUMN ${column.key} ${column.value}');
             }
+          }
+          if (from < 41) {
+            // v41: 共享账本「历史已补全」标记。老库统一留 NULL,升级后由
+            // hydrateUnhydratedSharedLedgers 自动补一次历史(正式快照 apply 是
+            // 按 syncId upsert 的,幂等,重跑不会产生副本)。
+            await _addColumnIfMissing(
+                'ledgers',
+                'history_hydrated_at',
+                'ALTER TABLE ledgers ADD COLUMN history_hydrated_at INTEGER');
           }
         },
         onCreate: (m) async {

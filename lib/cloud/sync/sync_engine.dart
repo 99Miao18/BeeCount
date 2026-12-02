@@ -105,6 +105,15 @@ class SyncEngine implements app.SyncService {
   Timer? _autoSyncDebounce;
   String? _pendingAutoSyncReason;
 
+  /// 上一次 pull 是否被「单条 apply 抛错」整页阻塞。
+  ///
+  /// `_runPullLoop` 遇到 apply 抛错会 rollback 整页并停住 cursor,但 `pull()`
+  /// 只返回 `applied` 条数,`sync()` 因此照样构造出 `pushed=0,pulled=0` 的
+  /// 「成功」结果 —— 界面上就是「已自动同步」,实际一条都没同步(2026-12-02
+  /// 那次 `Too many elements` 就是这样被藏了一整天)。这里把阻塞的
+  /// change_id 记下来,`sync()` 把它并进 `SyncResult.error`,让 UI 能报错。
+  int? _lastPullBlockedChangeId;
+
   /// 外部注入:当前活跃 ledgerId 的解析器。WS 重连 / 网络恢复 时需要知道
   /// 往哪个 ledger 触发 sync,但 SyncEngine 内部不挂 Riverpod ref,所以让
   /// sync_providers 构造完之后塞一个函数进来。返回 0 / null 会跳过本次 sync。
@@ -495,6 +504,13 @@ class SyncEngine implements app.SyncService {
       }
 
       final pulled = await pull(ledgerId);
+      // pull 若被单条 apply 错误整页阻塞,cursor 不会前进、实际什么都没拉下来。
+      // 这种情况必须让上层看到错误,否则 UI 会把「0 条」当成功播报。
+      final pullBlockedChangeId = _lastPullBlockedChangeId;
+      if (pullBlockedChangeId != null) {
+        logger.warning('SyncEngine',
+            'pull 被 change_id=$pullBlockedChangeId 阻塞,cursor 未推进;本次同步计为失败');
+      }
 
       // 下载远端附件文件（上传已在 push 前完成）
       try {
@@ -507,6 +523,18 @@ class SyncEngine implements app.SyncService {
       await syncMyProfile();
 
       final result = outcome.syncResult(pulled);
+      // push 侧的 error 优先(那是被服务端拒绝的变更);否则把 pull 被阻塞的
+      // 事实带上,让「同步完成」不再是假绿。
+      final reported = result.error != null
+          ? result
+          : (pullBlockedChangeId == null
+              ? result
+              : SyncResult(
+                  pushed: result.pushed,
+                  pulled: result.pulled,
+                  conflicts: result.conflicts,
+                  error: 'pull_blocked_change_$pullBlockedChangeId',
+                ));
       final pushed = outcome.accepted;
       // 【根因修复】同步完成后清掉本账本 getStatus 的 _statusCache,跟手动上传/
       // 下载路径(uploadToCloudFromCurrentLedger / downloadAndRestoreToCurrentLedger
@@ -528,12 +556,12 @@ class SyncEngine implements app.SyncService {
       if (pushed > 0) {
         _emit(PushCompleted(ledgerId: ledgerId, pushed: pushed));
       }
-      if (result.hasError) {
-        logger.warning('SyncEngine', '同步存在未接受的变更: $result');
+      if (reported.hasError) {
+        logger.warning('SyncEngine', '同步存在未接受的变更: $reported');
       } else {
-        logger.info('SyncEngine', '同步完成: $result');
+        logger.info('SyncEngine', '同步完成: $reported');
       }
-      return result;
+      return reported;
     } on BeeCountCloudUpgradeRequiredException catch (e) {
       logger.warning('SyncEngine', '服务端要求升级 App，已暂停云同步: $e');
       onUpgradeRequired?.call(CloudVersionCompatibility.fromUpgradeRequired(e));
@@ -1123,6 +1151,8 @@ class SyncEngine implements app.SyncService {
   int? _pullInFlightSince;
 
   Future<int> _doPull(String ledgerId, int? sinceOverride) async {
+    // 每轮 pull 重新统计阻塞情况,避免上一轮的失败残留给这一轮报假错。
+    _lastPullBlockedChangeId = null;
     final restoreCursor = await appCursor._readRestoreCursor();
     int nextSince = sinceOverride ?? restoreCursor ?? await appCursor.read();
     if (nextSince == 0 && sinceOverride == null && restoreCursor == null) {
@@ -1208,6 +1238,7 @@ class SyncEngine implements app.SyncService {
           'pull #$pageIndex: applied ${outcome.applied}/${result.changes.length} (apply ${applyMs}ms, page total ${DateTime.now().difference(pageStart).inMilliseconds}ms)');
       totalApplied += outcome.applied;
       if (outcome.blocked) {
+        _lastPullBlockedChangeId = outcome.failingChangeId;
         logger.warning(
             'SyncEngine', 'pull 被错误阻塞 cursor 停在 $nextSince — UI 应显示同步异常');
         break;
@@ -1278,7 +1309,8 @@ class SyncEngine implements app.SyncService {
       if (ch != null) {
         await pullErrors.record(change: ch, error: e, stackTrace: st);
       }
-      return const _PullPageOutcome(applied: 0, blocked: true);
+      return _PullPageOutcome(
+          applied: 0, blocked: true, failingChangeId: ch?.changeId);
     }
   }
 
@@ -1515,11 +1547,19 @@ class SyncHealthReport {
 
 /// pull 单页处理结果。详见 [SyncEngine._applyPullPage]。
 class _PullPageOutcome {
-  const _PullPageOutcome({required this.applied, required this.blocked});
+  const _PullPageOutcome({
+    required this.applied,
+    required this.blocked,
+    this.failingChangeId,
+  });
 
   /// 本页成功 apply 的条数。整页 rollback 时为 0。
   final int applied;
 
   /// 是否被错误阻塞(整页 rollback,cursor 不推进)。
   final bool blocked;
+
+  /// 触发整页 rollback 的那条 change_id(仅 blocked 时有值),用于把错误
+  /// 冒泡到 SyncResult,让 UI 不再谎报「已自动同步」。
+  final int? failingChangeId;
 }

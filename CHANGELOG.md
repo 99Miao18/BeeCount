@@ -6,6 +6,29 @@
 
 ---
 
+## 4.24.0 (2026-12-03)
+
+### 修复：加入共享账本后历史永远补不下来，界面却提示「已自动同步」
+
+**现象**：Editor 在 20:09 接受「投资」「旅游」两本账本的邀请后，同步页一直显示「已自动同步」，但账本里只有 0 / 3 笔，云端分别是 5 / 19 笔。此后无论怎么同步、怎么重启都不再变化。
+
+**根因（两步）**：
+
+1. **补历史只有一次性入口**。普通 pull 用的是「每设备一个全局游标」，这两本账本的历史 `change_id` 全都落在游标之下，增量永远返回「无新变更」。唯一能补历史的是 `hydrateLedgerFromServer()`（按账本拉正式快照），而它只在「该账本首次被 insert」时调用一次。这两本账本 20:09 就已经 insert 进本地表了，之后每次启动 `syncLedgersFromServer` 都是 `inserted=0`，`hydrateNewLedgers` 的差集恒为空 —— 补历史再没有任何入口。
+2. **第一次水合就失败了，而且没人知道**。4.22.0 之前镜像表联合主键那处 `Too many elements` 让首次水合在第一条交易上整包 rollback；水合失败只写一行 `logger.warning`，不进 `sync_pull_errors`、不上 UI。
+
+**修法**：`ledgers` 新增 `history_hydrated_at`（v41 迁移）。`hydrateLedgerFromServer` 成功才置位，失败保持 null；启动 bootstrap 在拉完账本列表后调用新的 `hydrateUnhydratedSharedLedgers()`，把「共享账本 + Editor 角色 + 标记为空」的账本各补一次正式快照（apply 按 syncId upsert，幂等可重跑）。本地还有未推变更时跳过（避免快照盖掉未上云的编辑），下次启动再补。补历史失败会把 `shared_history_incomplete:N` 写进 `lastSyncErrorProvider`，不再假装同步成功。
+
+### 修复：pull 被单条 apply 错误阻塞时，同步结果仍报「成功」
+
+**现象**：日志里 `pull 被错误阻塞 cursor 停在 1590` + `SyncErrorStore 新增 pull error`，但 `sync()` 返回 `SyncResult(pushed=0, pulled=0)`，UI 显示「已自动同步」。
+
+**根因**：`_runPullLoop` 遇到 apply 抛错会整页 rollback 并停住 cursor，但 `pull()` 只返回成功条数，`sync()` 据此构造出「0 条变更」的成功结果，错误被完全吞掉。
+
+**修法**：`_PullPageOutcome` 带上 `failingChangeId`，`_runPullLoop` 记到 `_lastPullBlockedChangeId`，`sync()` 在结果里写入 `error: pull_blocked_change_<change_id>` —— 同步页会显示异常而不是绿灯。
+
+---
+
 ## 4.23.0 (2026-12-02)
 
 ### 修复：共享 2 个以上账本后同步报「Bad state: Too many elements」

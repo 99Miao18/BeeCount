@@ -780,6 +780,8 @@ final syncServiceProvider = Provider<SyncService>((ref) {
       Future(() async {
         try {
           // Step 1: 先拉账本列表，保证所有 A 的账本已经在 B 本地落库
+          var historyFailed = 0;
+          var historyHealed = 0;
           try {
             final existingSyncIds = await registeredLedgerSyncIds();
             final newLedgerCount = await engine.syncLedgersFromServer();
@@ -787,6 +789,21 @@ final syncServiceProvider = Provider<SyncService>((ref) {
               ref.read(ledgerListRefreshProvider.notifier).state++;
               logger.info('SyncProvider', '从 server 拉回 $newLedgerCount 个新账本');
               await hydrateNewLedgers(existingSyncIds);
+            }
+            // Step 1b: 兜底补历史。`hydrateNewLedgers` 只处理「本次新 insert」的
+            // 账本，而共享账本一旦 insert 成功、水合却失败（2026-12-02 那次
+            // `Too many elements`），之后每次启动 inserted 都是 0，就再也没有
+            // 补历史的机会；同时增量 pull 的全局游标早已越过这些账本的历史
+            // change，永远返回「无新变更」—— 表现为「提示已自动同步，实际没
+            // 同步」。这里按 ledgers.historyHydratedAt 把未补齐的共享账本补一遍。
+            final healing = await engine.hydrateUnhydratedSharedLedgers();
+            historyHealed = healing.hydrated;
+            historyFailed = healing.failed;
+            if (historyHealed > 0) {
+              ref.read(ledgerListRefreshProvider.notifier).state++;
+              ref.read(syncGenerationProvider.notifier).state++;
+              ref.read(sharedResourceRefreshProvider.notifier).state++;
+              ref.read(statsRefreshProvider.notifier).state++;
             }
           } catch (e, st) {
             logger.warning('SyncProvider', 'syncLedgersFromServer 失败: $e', st);
@@ -814,7 +831,14 @@ final syncServiceProvider = Provider<SyncService>((ref) {
           ref.read(cachedTransactionsProvider.notifier).state = null;
           // 不再无条件 bump avatarRefreshProvider — engine.onAvatarChanged
           // 只在真下载头像时触发,避免每次 bootstrap 闪一次头像。
-          ref.read(lastSyncErrorProvider.notifier).state = result.error;
+          //
+          // 错误优先取 sync 的结果；sync 本身成功但共享账本历史没补齐时,也要
+          // 让「我的 → 同步」能看到,而不是继续显示「已自动同步」(2026-12-02
+          // 那次的教训:界面绿着,数据缺 22 笔一个多星期都没人发现)。
+          ref.read(lastSyncErrorProvider.notifier).state = result.error ??
+              (historyFailed > 0
+                  ? 'shared_history_incomplete:$historyFailed'
+                  : null);
         } catch (e, st) {
           logger.error('SyncProvider', '自动同步异常', e, st);
           ref.read(lastSyncErrorProvider.notifier).state = e.toString();
