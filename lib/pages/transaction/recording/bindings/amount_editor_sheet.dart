@@ -1187,6 +1187,11 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
 
   Future<void> _confirmCardDiscard() async {
     if (_isSubmitting || _discardConfirmed) return;
+    // 诊断用：万一「不该弹的时候弹了」，这行日志能直接告诉我们当时的上下文
+    // （是不是根路由、当前 tab、是否可见、草稿是否真存在）。
+    debugPrint('[BCC] 放弃记账弹窗: isFirst=${ModalRoute.of(context)?.isFirst} '
+        'tab=${ref.read(bottomTabIndexProvider)} '
+        'ticker=${TickerMode.of(context)} draft=$_hasCardDraft');
     // Android may deliver the same back action after hiding the IME. Dismiss
     // inline editing first, keeping the draft and custom keypad in place.
     if (_noteFocusNode.hasFocus) {
@@ -1558,13 +1563,18 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
             builder: (context, action, child) => metadata(action == null
                 ? null
                 : RecordingMoreCategoriesButton(onPressed: action)));
-    // 记账/转账是主壳的常驻 tab（IndexedStack 保活，切走也不销毁）。只有当前
-    // 就在记账 tab 时才有资格拦截返回键 —— 否则用户在「资产」页按后退，弹的
-    // 却是记账页的「放弃本次记账？」。作为独立页面 push 出来时照旧拦截。
+    // 记账/转账是主壳的常驻 tab（IndexedStack 保活，切走也不销毁）。只有
+    // 「这一刻它真的显示在屏幕上」才有资格拦截返回键 —— 否则用户在明细页右滑
+    // 或按后退，会莫名弹出记账页的「放弃本次记账？」。
+    //
+    // 判据用两条叠加，任一条成立都不会误拦：
+    //   1. TickerMode：主壳给每个 tab 包了 `TickerMode(enabled: i == idx)`，
+    //      非当前 tab 恒为 false；push 出来的独立页面恒为 true。
+    //   2. tab 索引兜底：万一日后有人拆掉 TickerMode 包装，索引判断还在。
     final route = ModalRoute.of(context);
-    final interceptBack = (route?.isFirst ?? false)
-        ? ref.watch(bottomTabIndexProvider) == kRecordingTabIndex
-        : true;
+    final tabIndex = ref.watch(bottomTabIndexProvider);
+    final interceptBack = TickerMode.of(context) &&
+        (route?.isFirst != true || tabIndex == kRecordingTabIndex);
     return PopScope(
       canPop: !interceptBack ||
           (!_isSubmitting && (_discardConfirmed || !_hasCardDraft)),
