@@ -100,6 +100,12 @@ class BeeCountCloudProvider implements CloudProvider {
     return auth;
   }
 
+  /// 用户主动进入需要云数据的界面、或点「重试」时调用，交给 auth 清掉
+  /// 静默恢复冷却（见 [BeeCountCloudAuthService.warmUpSilentRecovery]）。
+  void warmUpAuth() {
+    _auth?.warmUpSilentRecovery();
+  }
+
   @override
   CloudStorageService get storage {
     final storage = _storage;
@@ -1256,6 +1262,16 @@ class BeeCountCloudAuthService implements CloudAuthService {
     _silentRecoveryCooldownUntil = null;
   }
 
+  /// 用户主动操作（打开云同步页 / 成员收支页 / 点「重试」）时调用：
+  /// 清掉静默恢复的 30 秒冷却，让这一次进入能立刻重试一次。
+  ///
+  /// 冷却本身是为了防止 UI 频繁 rebuild 把 `/auth/login` 打到 429，但它
+  /// 不该挡住用户的明确意图 —— 否则用户点「重试」也只是把同一条错误文案
+  /// 再看一遍，看起来像功能永久坏了。
+  void warmUpSilentRecovery() {
+    _silentRecoveryCooldownUntil = null;
+  }
+
   String get _sessionStorageKey {
     final raw = '$baseUrl|$apiPrefix';
     final digest = sha1.convert(utf8.encode(raw)).toString();
@@ -1325,6 +1341,10 @@ class BeeCountCloudAuthService implements CloudAuthService {
       if (!refreshed || _session == null) {
         final recovered = await _tryRecoveryLogin();
         if (recovered == null || _session == null) {
+          // 会话仍在 => 凭证本身没坏（多半是网络不可达或服务端临时故障），
+          // 抛原始失败原因，让 UI 提示「检查网络」而不是「重新登录」。
+          final failure = _lastRefreshFailure;
+          if (_session != null && failure != null) throw failure;
           throw CloudNotAuthenticatedException(
               'Session expired, please login again.');
         }
@@ -1379,6 +1399,17 @@ class BeeCountCloudAuthService implements CloudAuthService {
   String? get currentDeviceId => _session?.deviceId;
   String? get currentUserId => _session?.userId;
 
+  /// 最近一次 refresh 失败的原因，仅在「会话还在、但刷新没成功」时有值。
+  ///
+  /// 用来把「网络不通」和「凭证真的失效」区分开：前者不该提示用户重新登录，
+  /// 后者才需要。`requireAccessToken` / 云同步页据此抛网络异常而不是
+  /// `User not authenticated`。
+  Object? _lastRefreshFailure;
+
+  /// [currentUser] 返回 null 但同时有本地会话时的失败原因（通常为
+  /// [CloudNetworkException]）。UI 可用它区分「没登录」和「网络连不上」。
+  Object? get lastSessionFailure => _lastRefreshFailure;
+
   /// Refresh 请求去重的 in-flight future。
   ///
   /// server 用 rotating refresh token:每次 /auth/refresh 都旋转 — 老 token 立刻
@@ -1408,9 +1439,31 @@ class BeeCountCloudAuthService implements CloudAuthService {
   Future<bool> _doRefreshSession() async {
     try {
       await _refreshSession();
+      _lastRefreshFailure = null;
       return true;
-    } catch (_) {
+    } on CloudAuthException catch (e) {
+      // 只有服务端明确判定 refresh token 不可用（400 invalid_grant /
+      // 401 revoked）才清会话。5xx、429、408 是临时故障，会话本身没坏，
+      // 清掉只会让弱网抖动一次就把用户踢下线。
+      final code = e.statusCode;
+      final permanent = code == 400 || code == 401;
+      if (permanent) {
+        await _clearSession();
+      }
+      _lastRefreshFailure = permanent ? null : e;
+      return false;
+    } on CloudNetworkException catch (e) {
+      // 网络不可达/超时：凭证完全可能仍然有效，保留会话等下一次重试。
+      _lastRefreshFailure = e;
+      return false;
+    } on CloudNotAuthenticatedException {
+      // 本来就没有 session，清一次无副作用，保持旧行为。
       await _clearSession();
+      _lastRefreshFailure = null;
+      return false;
+    } catch (e) {
+      // 响应体解析失败等本地异常同样不能证明凭证失效，保留会话。
+      _lastRefreshFailure = e;
       return false;
     }
   }
@@ -1836,7 +1889,10 @@ class BeeCountCloudAuthService implements CloudAuthService {
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw CloudAuthException(
-          'Refresh token failed: ${_extractErrorMessage(response)}');
+        'Refresh token failed: ${_extractErrorMessage(response)}',
+        null,
+        response.statusCode,
+      );
     }
 
     final payload = _decodeJsonObject(response.body);
@@ -1914,8 +1970,7 @@ class BeeCountCloudAuthService implements CloudAuthService {
       request.body = jsonEncode(body);
     }
 
-    final streamed = await _httpClient.send(request);
-    return http.Response.fromStream(streamed);
+    return _sendWithTimeout(_httpClient, request);
   }
 }
 
@@ -1948,7 +2003,11 @@ class BeeCountCloudStorageService implements CloudStorageService {
     _pushesInFlight++;
     try {
       final client = _pushClient ??= http.Client();
-      return await http.Response.fromStream(await client.send(request));
+      return _sendWithTimeout(
+        client,
+        request,
+        responseTimeout: _cloudUploadTimeout,
+      );
     } finally {
       _pushesInFlight--;
       if (_pushesInFlight == 0) {
@@ -2527,6 +2586,10 @@ class BeeCountCloudStorageService implements CloudStorageService {
     if (response.statusCode == 401) {
       final refreshed = await auth.tryRefreshSession();
       if (!refreshed) {
+        // 401 说明 access token 确实失效，但 refresh 失败可能是网络不可达。
+        // 会话还在（currentUserId 非空）就抛真实原因，别谎报「请重新登录」。
+        final failure = auth.lastSessionFailure;
+        if (failure != null && auth.currentUserId != null) throw failure;
         throw CloudNotAuthenticatedException(
             'Session expired, please login again.');
       }
@@ -2568,6 +2631,10 @@ class BeeCountCloudStorageService implements CloudStorageService {
     if (response.statusCode == 401) {
       final refreshed = await auth.tryRefreshSession();
       if (!refreshed) {
+        // 401 说明 access token 确实失效，但 refresh 失败可能是网络不可达。
+        // 会话还在（currentUserId 非空）就抛真实原因，别谎报「请重新登录」。
+        final failure = auth.lastSessionFailure;
+        if (failure != null && auth.currentUserId != null) throw failure;
         throw CloudNotAuthenticatedException(
             'Session expired, please login again.');
       }
@@ -2612,6 +2679,10 @@ class BeeCountCloudStorageService implements CloudStorageService {
     if (response.statusCode == 401) {
       final refreshed = await auth.tryRefreshSession();
       if (!refreshed) {
+        // 401 说明 access token 确实失效，但 refresh 失败可能是网络不可达。
+        // 会话还在（currentUserId 非空）就抛真实原因，别谎报「请重新登录」。
+        final failure = auth.lastSessionFailure;
+        if (failure != null && auth.currentUserId != null) throw failure;
         throw CloudNotAuthenticatedException(
             'Session expired, please login again.');
       }
@@ -3496,6 +3567,10 @@ class BeeCountCloudStorageService implements CloudStorageService {
     if (response.statusCode == 401) {
       final refreshed = await auth.tryRefreshSession();
       if (!refreshed) {
+        // 401 说明 access token 确实失效，但 refresh 失败可能是网络不可达。
+        // 会话还在（currentUserId 非空）就抛真实原因，别谎报「请重新登录」。
+        final failure = auth.lastSessionFailure;
+        if (failure != null && auth.currentUserId != null) throw failure;
         throw CloudNotAuthenticatedException(
             'Session expired, please login again.');
       }
@@ -3520,9 +3595,22 @@ class BeeCountCloudStorageService implements CloudStorageService {
   Future<http.Response> _sendPullPage(http.Request request) async {
     int? status;
     try {
-      final stream = await _httpClient.send(request);
+      final watch = Stopwatch()..start();
+      final stream =
+          await _httpClient.send(request).timeout(_cloudConnectTimeout);
       status = stream.statusCode;
-      return await http.Response.fromStream(stream);
+      final remaining = _cloudResponseTimeout - watch.elapsed;
+      return await http.Response.fromStream(stream).timeout(
+        remaining > Duration.zero ? remaining : const Duration(seconds: 1),
+      );
+    } on TimeoutException catch (e) {
+      // 还没拿到状态码就超时 → 网络本身有问题（连接都没建立），直接抛；
+      // 已经拿到 2xx 只是 body 没读完 → 交给下面的重试分支再读一次。
+      if (status == null) {
+        throw CloudNetworkException('连接服务器超时，请检查网络',
+            isTimeout: true, error: e);
+      }
+      if (status < 200 || status >= 300) rethrow;
     } on Exception {
       // A complete HTTP status remains authoritative even if its error body
       // is truncated. A successful page is usable only after its entire body.
@@ -3535,7 +3623,7 @@ class BeeCountCloudStorageService implements CloudStorageService {
       ..headers.addAll(request.headers);
     final client = _usesDefaultClient ? http.Client() : _httpClient;
     try {
-      return await http.Response.fromStream(await client.send(retry));
+      return await _sendWithTimeout(client, retry);
     } finally {
       if (_usesDefaultClient) client.close();
     }
@@ -3570,8 +3658,7 @@ class BeeCountCloudStorageService implements CloudStorageService {
     }
     if (method == 'GET' && path == '/sync/pull') return _sendPullPage(request);
     if (path == '/sync/push' && _usesDefaultClient) return _sendPush(request);
-    final streamed = await _httpClient.send(request);
-    return http.Response.fromStream(streamed);
+    return _sendWithTimeout(_httpClient, request);
   }
 
   Future<http.Response> _multipartRequest({
@@ -3595,8 +3682,11 @@ class BeeCountCloudStorageService implements CloudStorageService {
     if (mimeType != null && mimeType.trim().isNotEmpty) {
       request.fields['mime_type'] = mimeType.trim();
     }
-    final streamed = await _httpClient.send(request);
-    return http.Response.fromStream(streamed);
+    return _sendWithTimeout(
+      _httpClient,
+      request,
+      responseTimeout: _cloudUploadTimeout,
+    );
   }
 
   /// 分类图标上传的 multipart 请求。跟 [_multipartRequest] 的差别:
@@ -3620,8 +3710,11 @@ class BeeCountCloudStorageService implements CloudStorageService {
     if (mimeType != null && mimeType.trim().isNotEmpty) {
       request.fields['mime_type'] = mimeType.trim();
     }
-    final streamed = await _httpClient.send(request);
-    return http.Response.fromStream(streamed);
+    return _sendWithTimeout(
+      _httpClient,
+      request,
+      responseTimeout: _cloudUploadTimeout,
+    );
   }
 
   Future<http.Response> _profileAvatarMultipartRequest({
@@ -3643,8 +3736,11 @@ class BeeCountCloudStorageService implements CloudStorageService {
     if (mimeType != null && mimeType.trim().isNotEmpty) {
       request.fields['mime_type'] = mimeType.trim();
     }
-    final streamed = await _httpClient.send(request);
-    return http.Response.fromStream(streamed);
+    return _sendWithTimeout(
+      _httpClient,
+      request,
+      responseTimeout: _cloudUploadTimeout,
+    );
   }
 }
 
@@ -5111,5 +5207,53 @@ class BeeCountCloudMemberStats {
       endAt: parseDate('end_at'),
       items: items,
     );
+  }
+}
+
+// ============================================================================
+// 带超时的 HTTP 发送 — 网络不可达必须尽快失败
+// ============================================================================
+// Dart 的 HttpClient 默认没有连接超时。一旦系统把流量路由到连不通的网络
+// （典型场景：弱 Wi-Fi 被系统判为「无互联网」后切到移动数据，App 仍用默认
+// 网络去访问局域网 IP，请求就从运营商网络出去），连接会挂到分钟级，上层
+// UI 就永远转圈。这里统一给所有请求加超时，并把网络类异常收敛成
+// [CloudNetworkException]，与「凭证失效」严格区分：网络不通不能当成
+// 会话失效，否则弱网抖动一次就把登录态清掉。
+const _cloudConnectTimeout = Duration(seconds: 8);
+const _cloudResponseTimeout = Duration(seconds: 20);
+const _cloudUploadTimeout = Duration(minutes: 3);
+
+Future<http.Response> _sendWithTimeout(
+  http.Client client,
+  http.BaseRequest request, {
+  Duration connectTimeout = _cloudConnectTimeout,
+  Duration responseTimeout = _cloudResponseTimeout,
+}) async {
+  final watch = Stopwatch()..start();
+  // `late final` 而不是「声明 + try 内赋值」：两个 catch 分支都会抛，
+  // 正常路径一定能拿到流，但让编译器不必做 definite-assignment 推断。
+  late final http.StreamedResponse streamed;
+  try {
+    streamed = await client.send(request).timeout(connectTimeout);
+  } on TimeoutException catch (e) {
+    throw CloudNetworkException(
+      '连接服务器超时，请检查网络（Wi-Fi 可能已被切换到移动数据）',
+      isTimeout: true,
+      error: e,
+    );
+  } on http.ClientException catch (e) {
+    throw CloudNetworkException('无法连接服务器，请检查网络', error: e);
+  }
+
+  final remaining = responseTimeout - watch.elapsed;
+  try {
+    return await http.Response.fromStream(streamed).timeout(
+      remaining > Duration.zero ? remaining : const Duration(seconds: 1),
+    );
+  } on TimeoutException catch (e) {
+    throw CloudNetworkException('服务器响应超时，请稍后重试',
+        isTimeout: true, error: e);
+  } on http.ClientException catch (e) {
+    throw CloudNetworkException('读取服务器响应失败，请重试', error: e);
   }
 }

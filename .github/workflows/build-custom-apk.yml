@@ -6,6 +6,12 @@ on:
     branches:
       - custom-ledger-categories
 
+# 连着推两次时取消上一个还在跑的构建：既省 Actions 时长（公开仓库虽然不计费，
+# 但跑得越少越不容易触发异常判定），也避免两个进程抢同一个 artifact 名。
+concurrency:
+  group: build-custom-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest

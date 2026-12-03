@@ -8,6 +8,15 @@ final cloudSharedUserProvider =
   ref.onDispose(() => disposed = true);
   final auth = await ref.watch(authServiceProvider.future);
   final user = await auth.currentUser;
+  if (user == null && auth is BeeCountCloudAuthService) {
+    // 有本地会话却拿不到用户：几乎都是刷新 token 时网络不可达（凭证没坏、
+    // 会话也没被清）。抛网络异常让页面提示「检查网络」，而不是把已登录的
+    // 用户当成「未登录」展示登录入口。
+    final failure = auth.lastSessionFailure;
+    if (auth.currentUserId != null && failure != null) {
+      throw failure;
+    }
+  }
   if (!disposed) {
     var previous = user;
     final subscription = auth.authStateChanges.listen((next) {

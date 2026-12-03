@@ -34,5 +34,39 @@ class CloudStorageException extends CloudSyncException {
 
 /// Thrown when authentication operations fail
 class CloudAuthException extends CloudSyncException {
-  CloudAuthException(String message, [dynamic error]) : super(message, error);
+  /// HTTP status from the auth endpoint when the failure came from a
+  /// response (null for local/parse failures).
+  ///
+  /// 400/401 mean the refresh token is unrecoverable — the stored session
+  /// must be dropped. 5xx / 429 / 408 are temporary and must NOT drop it.
+  final int? statusCode;
+
+  CloudAuthException(String message, [dynamic error, this.statusCode])
+      : super(message, error);
+}
+
+/// Thrown when the server cannot be reached at all: DNS/socket failure,
+/// connect timeout, or response timeout.
+///
+/// Deliberately NOT a subclass of [CloudAuthException]: an unreachable
+/// network says nothing about whether the stored credentials are valid,
+/// so callers must keep the session instead of clearing it. This is the
+/// case that used to wipe the session on a flaky Wi-Fi and leave the UI
+/// stuck on `User not authenticated`.
+class CloudNetworkException extends CloudSyncException {
+  /// True when the failure was a timeout rather than an immediate
+  /// connection error (e.g. the OS routed the request to a network that
+  /// cannot reach the server).
+  final bool isTimeout;
+
+  CloudNetworkException(
+    String message, {
+    this.isTimeout = false,
+    dynamic error,
+  }) : super(message, error);
+
+  @override
+  String toString() => isTimeout
+      ? 'CloudNetworkException: $message (timeout)'
+      : 'CloudNetworkException: $message';
 }
