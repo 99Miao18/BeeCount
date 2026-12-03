@@ -308,6 +308,7 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
                                         ? _changeCardLedger
                                         : null,
                                 externalDraftChanged: _cardDirty,
+                                onDiscardDraft: _discardCardDraft,
                                 initialDate: _cardInitialDate,
                                 initialAmount:
                                     _cardReset ? null : widget.initialAmount,
@@ -471,6 +472,13 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
       _retryTransactionId = null;
       _cardInitialDate = DateTime.now();
     });
+  }
+
+  /// 「放弃本次记账」：内嵌在底部 tab 时没有可 pop 的路由（直接 pop 会弹掉
+  /// 主壳根路由 → 黑屏），改为清空草稿并切回明细页，与保存成功后的行为一致。
+  void _discardCardDraft() {
+    _resetCardDraft();
+    ref.read(bottomTabIndexProvider.notifier).state = 0;
   }
 
   Future<void> _saveTransaction(

@@ -26,8 +26,15 @@ import '../models/home_transaction_preview.dart';
 import 'home_startup_preview_provider.dart';
 export '../models/home_transaction_preview.dart' show TransactionDisplayItem;
 
-// 底部导航索引（0: 明细, 1: 图表, 2: 账本, 3: 我的）
+// 底部导航索引（0: 明细, 1: 图表, 2: 账本, 3: 我的, 4: 记账）
 final bottomTabIndexProvider = StateProvider<int>((ref) => 0);
+
+/// 「记账」tab 的索引（定制版把它放在底部居中按钮，即第 5 个页面）。
+///
+/// 记账页是主壳 `IndexedStack` 里的常驻页，即使切到别的 tab 也不会被销毁。
+/// 它内部的 PopScope 必须只在「当前就在记账 tab」时拦截返回键，否则用户在
+/// 资产页按后退，会莫名弹出「放弃本次记账？」。
+const int kRecordingTabIndex = 4;
 
 // AppLink 待处理动作（用于通知 UI 层执行导航）
 final pendingAppLinkActionProvider =

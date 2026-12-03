@@ -75,6 +75,23 @@ class TransferFormState extends ConsumerState<TransferForm> {
     _toAccountId = widget.initialToAccountId;
   }
 
+  /// 「放弃本次记账」确认后把表单恢复初始态，并切回明细页。
+  ///
+  /// 转账页是底部 tab 的常驻页（不在路由栈里），确认放弃时不能 pop 路由，
+  /// 否则会弹掉主壳导致黑屏，见 [AmountEditorSheet._confirmCardDiscard]。
+  /// 账户选择也要一起回退，否则 `_accountsChanged` 仍为 true，
+  /// `externalDraftChanged` 会让草稿永远清不掉、后退又弹一次窗。
+  void _discardDraft() {
+    setState(() {
+      _fromAccountId = widget.initialFromAccountId;
+      _toAccountId = widget.initialToAccountId;
+      _retryTransactionId = null;
+      _reset = true;
+      _editorKey = GlobalKey<AmountEditorSheetState>();
+    });
+    ref.read(bottomTabIndexProvider.notifier).state = 0;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -244,6 +261,7 @@ class TransferFormState extends ConsumerState<TransferForm> {
           canSubmit: validPair,
           blockedSubmitLabel: l.transferSelectAccount,
           externalDraftChanged: _accountsChanged,
+          onDiscardDraft: _discardDraft,
           initialDate: _initialDate,
           initialAmount: _reset ? null : widget.initialAmount,
           initialNote: _reset ? null : widget.initialNote,

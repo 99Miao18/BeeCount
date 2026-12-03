@@ -285,6 +285,12 @@ class AmountEditorSheet extends ConsumerStatefulWidget {
   final bool canSubmit;
   final bool externalDraftChanged;
   final Future<void> Function(int ledgerId)? onLedgerChanged;
+  /// 「放弃本次记账」确认后的回调，由外层表单提供：把草稿恢复到初始状态。
+  ///
+  /// 记账/转账页是底部 tab 里的**常驻页**，不在路由栈里。确认放弃时如果直接
+  /// `Navigator.pop()`，弹掉的是主壳根路由 → 整屏黑掉。所以内嵌场景必须走
+  /// 这个回调清表单，而不是 pop。
+  final VoidCallback? onDiscardDraft;
   final int ledgerId;
   final int? editingTransactionId; // 编辑模式时的交易ID，用于显示已有附件
   final String transactionKind; // 'expense' / 'income' / 'transfer'，决定标记开关可见性
@@ -322,6 +328,7 @@ class AmountEditorSheet extends ConsumerStatefulWidget {
     this.moreCategoriesFallback,
     this.canSubmit = true,
     this.externalDraftChanged = false,
+    this.onDiscardDraft,
     this.onLedgerChanged,
     required this.ledgerId,
     this.editingTransactionId,
@@ -1202,6 +1209,14 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
               ],
             ));
     if (discard != true || !mounted) return;
+    // 内嵌在底部 tab 时（ModalRoute.isFirst）记账页不是 push 出来的路由：
+    // 这里 pop 会把主壳路由一起弹掉 → 黑屏。改为清空草稿并回到明细页，
+    // 与「保存完成后回明细」保持一致。
+    final route = ModalRoute.of(context);
+    if (route?.isFirst ?? false) {
+      widget.onDiscardDraft?.call();
+      return;
+    }
     setState(() => _discardConfirmed = true);
     await WidgetsBinding.instance.endOfFrame;
     if (mounted) Navigator.of(context).pop();
@@ -1543,8 +1558,16 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
             builder: (context, action, child) => metadata(action == null
                 ? null
                 : RecordingMoreCategoriesButton(onPressed: action)));
+    // 记账/转账是主壳的常驻 tab（IndexedStack 保活，切走也不销毁）。只有当前
+    // 就在记账 tab 时才有资格拦截返回键 —— 否则用户在「资产」页按后退，弹的
+    // 却是记账页的「放弃本次记账？」。作为独立页面 push 出来时照旧拦截。
+    final route = ModalRoute.of(context);
+    final interceptBack = (route?.isFirst ?? false)
+        ? ref.watch(bottomTabIndexProvider) == kRecordingTabIndex
+        : true;
     return PopScope(
-      canPop: !_isSubmitting && (_discardConfirmed || !_hasCardDraft),
+      canPop: !interceptBack ||
+          (!_isSubmitting && (_discardConfirmed || !_hasCardDraft)),
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) _confirmCardDiscard();
       },
