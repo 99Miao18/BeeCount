@@ -9,13 +9,14 @@ final cloudSharedUserProvider =
   final auth = await ref.watch(authServiceProvider.future);
   final user = await auth.currentUser;
   if (user == null && auth is BeeCountCloudAuthService) {
-    // 有本地会话却拿不到用户：几乎都是刷新 token 时网络不可达（凭证没坏、
-    // 会话也没被清）。抛网络异常让页面提示「检查网络」，而不是把已登录的
-    // 用户当成「未登录」展示登录入口。
+    // 拿不到用户时，只有「网络够不着服务器」才当异常抛给页面（提示检查网络）。
+    // 两种情况都算：
+    //   1. 本地有会话但刷新 token 时连不上（凭证没坏、会话没被清）；
+    //   2. 本地会话已被清，靠保存的邮密静默重登，但网络不可达。
+    // 凭证被拒（密码错 / token 被 revoke）仍是「未登录」，让页面展示登录入口，
+    // 不要拿网络文案掩盖真正的原因。
     final failure = auth.lastSessionFailure;
-    if (auth.currentUserId != null && failure != null) {
-      throw failure;
-    }
+    if (failure is CloudNetworkException) throw failure;
   }
   if (!disposed) {
     var previous = user;

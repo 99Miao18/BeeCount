@@ -1253,6 +1253,15 @@ class BeeCountCloudAuthService implements CloudAuthService {
   DateTime? _silentRecoveryCooldownUntil;
   static const _silentRecoveryCooldown = Duration(seconds: 30);
 
+  /// 最近一次静默重登失败的原因。
+  ///
+  /// 以前这里 `catch (_)` 吞掉一切异常且不留痕迹，结果「没有本地会话 + 网络
+  /// 不可达」在 UI 上表现成「登录状态已失效，请重新登录」——用户去重登照样
+  /// 失败（网络本来就断着），日志里也查不到任何迹象。现在把原因留住：
+  /// 网络类异常由 [requireAccessToken] / [lastSessionFailure] 原样抛出，
+  /// UI 才能提示「检查网络」；同时打一行 warning 便于排查。
+  Object? _lastRecoveryFailure;
+
   void setRecoveryCredentials({String? email, String? password}) {
     _recoveryEmail = (email != null && email.isNotEmpty) ? email : null;
     _recoveryPassword =
@@ -1332,6 +1341,11 @@ class BeeCountCloudAuthService implements CloudAuthService {
     if (session == null) {
       final recovered = await _tryRecoveryLogin();
       if (recovered == null || _session == null) {
+        // 没有会话时也要区分「凭证被拒」和「网络够不着服务器」：
+        // 后者抛原始网络异常，让页面提示检查网络，而不是误导用户去重新登录
+        // （网络断着重登一样失败）。
+        final failure = _lastRecoveryFailure;
+        if (failure is CloudNetworkException) throw failure;
         throw CloudNotAuthenticatedException();
       }
       return _session!.accessToken;
@@ -1385,11 +1399,15 @@ class BeeCountCloudAuthService implements CloudAuthService {
         _signInWithEmailSilent(email: email, password: password);
     _recoveryInFlight = future;
     try {
-      return await future;
-    } catch (_) {
-      // 失败 → 启冷却,30 秒内别再敲 server
+      final user = await future;
+      _lastRecoveryFailure = null;
+      return user;
+    } catch (e) {
+      // 失败 → 启冷却,30 秒内别再敲 server；原因留在 _lastRecoveryFailure。
       _silentRecoveryCooldownUntil =
           DateTime.now().add(_silentRecoveryCooldown);
+      _lastRecoveryFailure = e;
+      debugPrint('[BCC] 静默重登失败(${email}): $e');
       return null;
     } finally {
       _recoveryInFlight = null;
@@ -1406,9 +1424,10 @@ class BeeCountCloudAuthService implements CloudAuthService {
   /// `User not authenticated`。
   Object? _lastRefreshFailure;
 
-  /// [currentUser] 返回 null 但同时有本地会话时的失败原因（通常为
-  /// [CloudNetworkException]）。UI 可用它区分「没登录」和「网络连不上」。
-  Object? get lastSessionFailure => _lastRefreshFailure;
+  /// [currentUser] 返回 null 但本地有过登录（会话还在、或会话被清但静默重登
+  /// 因网络失败）时的原因，通常为 [CloudNetworkException]。
+  /// UI 可用它区分「没登录」和「网络连不上」。
+  Object? get lastSessionFailure => _lastRefreshFailure ?? _lastRecoveryFailure;
 
   /// Refresh 请求去重的 in-flight future。
   ///
@@ -1904,6 +1923,7 @@ class BeeCountCloudAuthService implements CloudAuthService {
     _session = session;
     // 任何成功登录路径都清掉静默恢复冷却,避免之前的失败状态拖到现在。
     _silentRecoveryCooldownUntil = null;
+    _lastRecoveryFailure = null;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_sessionStorageKey, jsonEncode(session.toJson()));
     await prefs.setString(_localDeviceIdStorageKey, session.deviceId);
@@ -1923,6 +1943,9 @@ class BeeCountCloudAuthService implements CloudAuthService {
 
   Future<void> _clearSession() async {
     _session = null;
+    // 会话被主动清掉（退出登录 / 凭证永久失效）后，上一次静默重登的失败原因
+    // 已无参考价值，别让它在 UI 上把「该登录了」说成「网络不通」。
+    _lastRecoveryFailure = null;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_sessionStorageKey);
     _authStateController.add(null);
