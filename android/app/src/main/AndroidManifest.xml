@@ -44,6 +44,7 @@
             android:launchMode="singleTask"
             android:documentLaunchMode="never"
             android:alwaysRetainTaskState="true"
+            android:screenOrientation="portrait"
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"

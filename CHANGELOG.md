@@ -41,6 +41,20 @@
 才按原逻辑 pop。转账表单同样补了 `onDiscardDraft`，并把选择的账户一起回退，
 否则 `externalDraftChanged` 一直是 true，草稿永远清不掉、后退还会再弹一次窗。
 
+### 修复：横屏时记账页出现黄黑斜条纹（Bottom overflowed by 107 pixels）
+
+App 全量代码里**没有任何横屏适配**（没有一处 `OrientationBuilder` /
+`Orientation.landscape`），Manifest 里只有 uCrop 锁了竖屏，`MainActivity` 是可
+自由旋转的。横过来后可用高度只有 300 多 dp，塞不下「金额卡 + 分类两排 + 备注行
++ 数字键盘 4 行 + 按钮 + 底部导航」，`RecordingFrame` 的 Column 就画出
+RenderFlex overflow 警示条。
+
+修法：锁竖屏，双保险 —— `AndroidManifest` 的 `MainActivity` 加
+`android:screenOrientation="portrait"`（系统层），启动时
+`SystemChrome.setPreferredOrientations([portraitUp])`（兜住 OEM 强制旋转/
+开发者选项的覆盖）。若以后真要横屏，需要按 `LayoutBuilder` 高度重排整页，
+不是删掉这两行就行。
+
 ---
 
 ## 4.26.0 (2026-12-03)
