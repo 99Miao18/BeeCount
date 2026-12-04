@@ -16,12 +16,10 @@ import '../services/billing/post_processor.dart';
 ///
 /// 只在 `savedCount >= 2` 时调用（单笔的 toast 已经够用，不该多一步操作）。
 Future<void> showImageBillingResultSheet(
-  BuildContext context,
-  WidgetRef ref, {
+  BuildContext context, {
   required BookkeepingResult result,
   required int ledgerId,
 }) {
-  final l = AppLocalizations.of(context);
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -31,18 +29,17 @@ Future<void> showImageBillingResultSheet(
         borderRadius: BorderRadius.vertical(top: Radius.circular(25))),
     constraints:
         BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .82),
-    builder: (_) => _ImageBillingResultSheet(
-        result: result, ledgerId: ledgerId, title: l.imageBillingResultTitle),
+    builder: (_) =>
+        _ImageBillingResultSheet(result: result, ledgerId: ledgerId),
   );
 }
 
 class _ImageBillingResultSheet extends ConsumerStatefulWidget {
   const _ImageBillingResultSheet(
-      {required this.result, required this.ledgerId, required this.title});
+      {required this.result, required this.ledgerId});
 
   final BookkeepingResult result;
   final int ledgerId;
-  final String title;
 
   @override
   ConsumerState<_ImageBillingResultSheet> createState() =>

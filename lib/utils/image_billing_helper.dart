@@ -145,7 +145,7 @@ class ImageBillingHelper {
       // 多笔：列出「刚记了哪几笔」。以前只弹 toast，用户想去核对只能翻明细，
       // 而明细里同一天可能混着别的账，看不出哪几笔是这次识别的。
       if (result.savedCount > 1) {
-        await showImageBillingResultSheet(context, ref,
+        await showImageBillingResultSheet(context,
             result: result, ledgerId: currentLedger.id);
         if (context.mounted && result.unconvertedCurrencies.isNotEmpty) {
           showBeeToast(

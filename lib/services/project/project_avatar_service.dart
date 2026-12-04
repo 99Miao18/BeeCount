@@ -58,7 +58,7 @@ class ProjectAvatarService {
 
   static Future<File> cacheFile(String fileId) async {
     final dir = await directory();
-    return File(path.join(dir, '$fileId.jpg'));
+    return File(path.join(dir.path, '$fileId.jpg'));
   }
 
   static Future<bool> hasCache(String fileId) async {
