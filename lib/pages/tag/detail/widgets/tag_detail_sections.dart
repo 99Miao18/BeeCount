@@ -6,6 +6,7 @@ import '../../../../data/db.dart' as db;
 import '../../../../l10n/app_localizations.dart';
 import '../../../../providers.dart';
 import '../../../../services/project/project_tags.dart';
+import '../../../project/widgets/project_avatar_thumb.dart';
 import '../../../../utils/category_utils.dart';
 import '../../../../utils/currencies.dart';
 import '../../../../utils/format_money.dart';
@@ -108,6 +109,14 @@ class TagDetailSections extends ConsumerWidget {
           amountLabel: l.tagDetailTotalExpense,
           amount: totals == null ? '—' : number(totals.expense),
           prefix: hide || totals == null || !complete ? '' : symbol,
+          // 项目头像：只在项目页显示，放在金额右侧的空白处（非项目标签不传）。
+          trailing: ProjectTags.avatarIdOf(tag.name) == null
+              ? null
+              : ProjectAvatarThumb(
+                  fileId: ProjectTags.avatarIdOf(tag.name),
+                  size: 72,
+                  radius: 18,
+                  fallback: const SizedBox.shrink()),
           metrics: [
             BeeResourceMetric(
                 label: l.tagDetailTotalIncome,

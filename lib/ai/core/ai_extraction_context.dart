@@ -75,6 +75,19 @@ class AiExtractionContext {
     return out;
   }
 
+  /// 某一侧（expense / income）在当前账本里的**可记账分类有序名单**。
+  ///
+  /// prompt 用它给分类编号，落库时按同一个编号反查 —— 两边必须同源同序，
+  /// 否则序号会错位。所以 [forLedger] 也走这里，不允许各写一份。
+  static Future<List<String>> namesFor({
+    required BaseRepository repository,
+    required int ledgerId,
+    required String type,
+  }) async {
+    final cats = await repository.getUsableCategories(type, ledgerId: ledgerId);
+    return _namesWithParents(repository, cats);
+  }
+
   /// 根据当前账本查询用户可用分类 + 账户(带币种),再加载用户自定义 prompt
   /// 模板,组装成 context。
   ///
@@ -87,10 +100,11 @@ class AiExtractionContext {
     // 定制：分类严格归属账本 —— 只把**当前账本**的可选分类喂给 AI，否则
     // 其他账本的同名分类（家庭账本的「餐饮」等）会被 AI 选中并写进本账本的
     // 账单里，形成「账本里没这个分类却有这笔账」的脏数据。
-    final expenseCats =
-        await repository.getUsableCategories('expense', ledgerId: ledgerId);
-    final incomeCats =
-        await repository.getUsableCategories('income', ledgerId: ledgerId);
+    // 名单顺序即序号顺序，落库时用同一个 [namesFor] 反查。
+    final expenseCats = await namesFor(
+        repository: repository, ledgerId: ledgerId, type: 'expense');
+    final incomeCats = await namesFor(
+        repository: repository, ledgerId: ledgerId, type: 'income');
 
     final accountRefs = <AiAccountRef>[];
     var ledgerCurrency = 'CNY';
@@ -123,8 +137,8 @@ class AiExtractionContext {
         (saved != null && saved.trim().isNotEmpty) ? saved : null;
 
     return AiExtractionContext(
-      expenseCategories: await _namesWithParents(repository, expenseCats),
-      incomeCategories: await _namesWithParents(repository, incomeCats),
+      expenseCategories: expenseCats,
+      incomeCategories: incomeCats,
       accounts: accountRefs,
       ledgerCurrency: ledgerCurrency,
       availableCurrencies: currencies.toList()..sort(),

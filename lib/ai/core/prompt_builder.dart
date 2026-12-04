@@ -72,7 +72,8 @@ class PromptBuilder {
    - 商品名称（长标题需简化，如"2025春季新款黑色斜纹格纹半身裙"→"黑色半身裙"）
    - 用户描述（如"给女儿买"）
    - 没有则留空
-4. category: 从分类列表逐字选择（「父 / 子」写法照抄；转账填"转账"）；列表里没有合适的就省略该字段，不要自造
+4. category_index: 分类列表里的**编号**（整数，从 1 开始；支出与收入各自编号，按这笔的 type 取对应那张表）。列表里没有合适的就省略。转账不用填
+   category: 可选补充。若填，必须与 category_index 指向同一个分类（照抄「父 / 子」写法）；只填名字不填编号时按名字匹配
 5. type: income、expense 或 transfer
 6. account: 支付账户（收入/支出可用）
 7. from_account: 转出账户（仅转账可用）
@@ -80,16 +81,16 @@ class PromptBuilder {
 9. tag/tags: 标签（可选，单个字符串或字符串数组）
 $_currencyFieldSpec
 
-示例（示例里的分类名只是示意，实际必须用分类列表里的原名）：
-单笔"昨天中午吃饭50" → [{"amount":-50,"time":"2025-11-24T12:00:00","category":"餐饮","type":"expense"}]
-单笔"早上在星巴克买咖啡30" → [{"amount":-30,"time":"{{CURRENT_DATE}}T09:00:00","note":"星巴克","category":"咖啡","type":"expense"}]
-单笔"商品:2025春季新款黑色半身裙 金额:￥299" → [{"amount":-299,"note":"黑色半身裙","category":"服装","type":"expense"}]
-转账"从建行转800到零钱包" → [{"amount":800,"category":"转账","type":"transfer","from_account":"建行","to_account":"零钱包","tag":"自己"}]
-外币"花了45美元" → [{"amount":-45,"currency":"USD","type":"expense"}]
-外币"在东京吃拉面1200日元" → [{"amount":-1200,"currency":"JPY","note":"拉面","category":"餐饮","type":"expense"}]
-外币"星巴克 \$6.5" → [{"amount":-6.5,"currency":"USD","note":"星巴克","category":"咖啡","type":"expense"}]
-外币"房租 1200 欧" → [{"amount":-1200,"currency":"EUR","note":"房租","category":"居家","type":"expense"}]
-多笔"早上地铁5元，中午吃饭40元，晚上买水果35元" → [{"amount":-5,"time":"{{CURRENT_DATE}}T09:00:00","note":"地铁","category":"交通","type":"expense"},{"amount":-40,"time":"{{CURRENT_DATE}}T12:00:00","category":"餐饮","type":"expense"},{"amount":-35,"time":"{{CURRENT_DATE}}T19:00:00","note":"水果","category":"购物","type":"expense"}]
+示例（**刻意不在示例里写死分类名**：分类必须来自你的分类列表，用编号引用）：
+
+单笔"昨天中午吃饭50" → [{"amount":-50,"time":"2025-11-24T12:00:00","type":"expense"}]
+单笔"早上在星巴克买咖啡30" → [{"amount":-30,"time":"{{CURRENT_DATE}}T09:00:00","note":"星巴克","type":"expense"}]
+单笔"商品:2025春季新款黑色半身裙 金额:￥299" → [{"amount":-299,"note":"黑色半身裙","type":"expense"}]
+转账"从建行转800到零钱包" → [{"amount":800,"type":"transfer","from_account":"建行","to_account":"零钱包","tag":"自己"}]
+外币"在东京吃拉面1200日元" → [{"amount":-1200,"currency":"JPY","note":"拉面","type":"expense"}]
+外币"星巴克 \$6.5" → [{"amount":-6.5,"currency":"USD","note":"星巴克","type":"expense"}]
+外币"房租 1200 欧" → [{"amount":-1200,"currency":"EUR","note":"房租","type":"expense"}]
+多笔"早上地铁5元，中午吃饭40元，晚上买水果35元" → [{"amount":-5,"time":"{{CURRENT_DATE}}T09:00:00","note":"地铁","type":"expense"},{"amount":-40,"time":"{{CURRENT_DATE}}T12:00:00","type":"expense"},{"amount":-35,"time":"{{CURRENT_DATE}}T19:00:00","note":"水果","type":"expense"}]
 
 注意：只返回 JSON 数组（即使只有一笔也用数组包裹），尽量推断时间不要返回 null，note 必须 ≤15 字（长标题要精简）。外币的 currency 一律填 ISO 代码（USD，不是 \$ 或"美元"）''';
 
@@ -207,18 +208,24 @@ $_currencyFieldSpec
     if (ctx.expenseCategories.isEmpty && ctx.incomeCategories.isEmpty) {
       return _hardcodedCategoryHint;
     }
+    // 编号是给 category_index 用的：模型只要数对位置，本地就能精确落库，
+    // 不必依赖它把「外出就餐」这种口语化分类名一字不差地吐出来。
+    String numbered(List<String> names) => [
+          for (var i = 0; i < names.length; i++) '${i + 1}. ${names[i]}'
+        ].join('、');
     final parts = <String>[];
     if (ctx.expenseCategories.isNotEmpty) {
-      parts.add('支出：${ctx.expenseCategories.join('、')}');
+      parts.add('支出：${numbered(ctx.expenseCategories)}');
     }
     if (ctx.incomeCategories.isNotEmpty) {
-      parts.add('收入：${ctx.incomeCategories.join('、')}');
+      parts.add('收入：${numbered(ctx.incomeCategories)}');
     }
     // 定制账本模板是「父 / 子」两级，叶子名常与常识叫法不同（买菜做饭、
     // 外出就餐）。不加这段约束时模型会照示例回「餐饮」「交通」，而这类
     // 父级名不在可记账列表里，落库只能记成未分类。
-    return '分类列表（category 必须原样照抄下面的名称，包括「父 / 子」写法；'
-        '不要自造、不要改写、不要翻译成更常见的叫法；确实都不合适就省略该字段）：\n'
+    return '分类列表（**优先用 category_index 引用编号**；numbering 从 1 开始，'
+        '支出与收入各自独立编号。也可以照抄名称，但必须与编号指向同一个分类，'
+        '不要自造、不要改写、不要翻译成更常见的叫法；确实都不合适就两个字段都省略）：\n'
         '${parts.join('\n')}';
   }
 

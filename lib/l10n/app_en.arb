@@ -5753,5 +5753,15 @@
   "v4InsightsBucketMonth": "Monthly",
   "v4InsightsBucketYear": "Yearly",
   "v4InsightsAverageCustomDays": "Uses elapsed days in the custom range up to today, including days without entries. Future dates are excluded.",
-  "v4InsightsCustomPosterSubtitle": "Custom range summary"
+  "v4InsightsCustomPosterSubtitle": "Custom range summary",
+  "projectAvatarLabel": "Avatar",
+  "projectAvatarHint": "Only shows on this project",
+  "projectAvatarPick": "Choose image",
+  "projectAvatarRemove": "Remove",
+  "projectAvatarCloudOnly": "Avatar needs cloud sync enabled",
+  "projectAvatarUploadFailed": "Avatar upload failed",
+  "imageBillingResultTitle": "Recorded {count} entries",
+  "imageBillingResultHint": "Tap any entry to verify its category and amount",
+  "imageBillingUndoAll": "Undo all",
+  "imageBillingResultDone": "Done"
 }

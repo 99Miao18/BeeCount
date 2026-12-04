@@ -1,6 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:collection/collection.dart';
 
+import '../../ai/core/ai_extraction_context.dart';
 import '../../ai/core/bill_info.dart';
 import '../../data/db.dart';
 import '../../data/repositories/base_repository.dart';
@@ -83,7 +84,33 @@ class BillCreationService {
     // 3. 匹配分类(AI 名称 → 完全匹配 → 模糊匹配 → 规则匹配 → 兜底"其他")
     //    定制：requestCategoryChoice 一律 false —— 我们的匹配会自己进子树挑
     //    子类，挑不出来就落未分类，不把「选哪个子类」抛回给对话。
-    var categoryId = _matchCategory(bill.category, bill.note ?? '', categories,
+    // 3.0 分类序号：prompt 把当前账本的分类编了号，模型回 category_index 时
+    //     直接按同一份有序名单反查成名字，再走下面的匹配链。
+    //     这一步是"确定性引用"——不再依赖模型把「外出就餐」这种口语名一字不差
+    //     地吐出来（照 few-shot 回「咖啡」「餐饮」是之前落未分类的主因）。
+    var aiCategory = bill.category;
+    final index = bill.categoryIndex;
+    if (index != null && transactionType != 'transfer') {
+      try {
+        final names = await AiExtractionContext.namesFor(
+            repository: repo,
+            ledgerId: ledgerId,
+            type: transactionType);
+        final target = index - 1;
+        if (target >= 0 && target < names.length) {
+          aiCategory = names[target];
+          logger.debug(_tag,
+              '[分类匹配-序号] #$index → "$aiCategory"（候选 ${names.length} 项）');
+        } else {
+          logger.debug(_tag,
+              '[分类匹配-序号] #$index 越界（候选 ${names.length} 项），回退名字匹配');
+        }
+      } catch (e, st) {
+        logger.warning(_tag, '[分类匹配-序号] 反查失败，回退名字匹配', st);
+      }
+    }
+
+    var categoryId = _matchCategory(aiCategory, bill.note ?? '', categories,
         hierarchy: hierarchy,
         sourceText: sourceText,
         requestCategoryChoice: requestCategoryChoice);

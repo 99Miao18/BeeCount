@@ -45,8 +45,10 @@ class _TagEditPageState extends ConsumerState<TagEditPage> {
           name: _isProject
               // 改名时沿用原标签的账本钥匙，别把项目搬到当前账本；
               // 旧版无钥匙的项目保持无钥匙（仍按使用账本归属）。
+              // 头像 id 也必须带过来，否则从「标签编辑」改名会把头像洗掉。
               ? ProjectTags.storageName(_name.text,
-                  scope: ProjectTags.parse(widget.tag?.name ?? '').scope)
+                  scope: ProjectTags.parse(widget.tag?.name ?? '').scope,
+                  avatarId: ProjectTags.avatarIdOf(widget.tag?.name ?? ''))
               : _name.text,
           color: _color,
           existing: widget.tag);

@@ -40,9 +40,34 @@ class ProjectTags {
 
   static final RegExp _scopePattern = RegExp(r'^[0-9a-zA-Z]{1,12}$');
 
+  /// 项目头像（云端文件 id）在标签名里的分隔标记。
+  ///
+  /// 为什么塞进名字：`tags` 表只有 name/color/sortOrder/syncId 四个同步字段，
+  /// 没有头像列，而服务端同步白名单里也没有 project 实体。标签名是唯一能随
+  /// 同步走到另一台设备的字符串载体，所以头像 id 编码在这里：
+  ///
+  /// ```
+  /// ◆<账本钥匙>|<项目名>|a=<fileId>
+  /// ```
+  ///
+  /// `|` 本来就禁止出现在项目名里（[storageName] 会剔除），所以不会歧义。
+  static const avatarSeparator = '|a=';
+
+  /// 头像文件 id 的形态（服务端是 UUID，留一点余量便于以后换格式）。
+  static final RegExp _avatarIdPattern = RegExp(r'^[0-9a-fA-F-]{8,64}$');
+
   /// 该标签名是否代表一个项目。
   static bool isProject(String? name) =>
       name != null && name.startsWith(prefix);
+
+  /// 取项目头像的云端文件 id；没有头像返回 null。
+  static String? avatarIdOf(String rawName) {
+    if (!isProject(rawName)) return null;
+    final index = rawName.indexOf(avatarSeparator);
+    if (index < 0) return null;
+    final id = rawName.substring(index + avatarSeparator.length).trim();
+    return _avatarIdPattern.hasMatch(id) ? id : null;
+  }
 
   /// 账本钥匙：优先用账本 sync_id（跨设备一致），没有则退化为本地 id。
   static String scopeKey({String? ledgerSyncId, required int ledgerId}) {
@@ -58,31 +83,52 @@ class ProjectTags {
   static String localScopeKey(int ledgerId) => 'L$ledgerId';
 
   /// 拆出（账本钥匙, 展示名）。旧版无钥匙时 scope 为 null。
+  ///
+  /// 头像标记会一并剥掉，所以 [displayName] 天然不含 `|a=…`。
   static ({String? scope, String name}) parse(String rawName) {
     if (!isProject(rawName)) return (scope: null, name: rawName);
-    final body = rawName.substring(prefix.length);
+    var body = rawName.substring(prefix.length);
+    String? scope;
     final index = body.indexOf(scopeSeparator);
-    if (index <= 0 || index >= body.length - 1) {
-      return (scope: null, name: body);
+    if (index > 0 && index < body.length - 1) {
+      final candidate = body.substring(0, index);
+      if (_scopePattern.hasMatch(candidate)) {
+        scope = candidate;
+        body = body.substring(index + 1);
+      }
     }
-    final scope = body.substring(0, index);
-    if (!_scopePattern.hasMatch(scope)) return (scope: null, name: body);
-    return (scope: scope, name: body.substring(index + 1));
+    return (scope: scope, name: nameOnly(body));
   }
 
-  /// 展示用名称（剥掉前缀与账本钥匙）。
+  /// 纯项目名（去掉头像标记，不含前缀/钥匙）。不做项目判定，供内部复用。
+  static String nameOnly(String body) {
+    final index = body.indexOf(avatarSeparator);
+    final name = index < 0 ? body : body.substring(0, index);
+    return name.trim();
+  }
+
+  /// 展示用名称（剥掉前缀、账本钥匙与头像标记）。
   static String displayName(String name) {
     if (!isProject(name)) return name;
     return parse(name).name;
   }
 
-  /// 存储用名称（补上前缀与账本钥匙，已带则不重复加）。
-  static String storageName(String name, {String? scope}) {
-    var trimmed = name.trim().replaceAll(scopeSeparator, '');
-    if (isProject(trimmed)) trimmed = parse(trimmed).name;
+  /// 存储用名称（补上前缀、账本钥匙与头像标记，已带则不重复加）。
+  ///
+  /// [avatarId] 传 null 表示去掉头像；传入已存在的存储名时会沿用其中的头像。
+  static String storageName(String name, {String? scope, String? avatarId}) {
+    var source = name.trim();
+    String? avatar = avatarId;
+    if (isProject(source)) {
+      avatar ??= avatarIdOf(source);
+      source = parse(source).name;
+    }
+    final trimmed = source.replaceAll(scopeSeparator, '').trim();
     if (trimmed.isEmpty) return trimmed;
-    if (scope == null || scope.isEmpty) return '$prefix$trimmed';
-    return '$prefix$scope$scopeSeparator$trimmed';
+    final base = scope == null || scope.isEmpty
+        ? '$prefix$trimmed'
+        : '$prefix$scope$scopeSeparator$trimmed';
+    return avatar == null ? base : '$base$avatarSeparator$avatar';
   }
 
   /// 项目是否属于某个账本。

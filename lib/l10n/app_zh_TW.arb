@@ -4074,5 +4074,15 @@
   "v4InsightsBucketMonth": "按月",
   "v4InsightsBucketYear": "按年",
   "v4InsightsAverageCustomDays": "按自訂區間內截至今天已發生的天數計算，沒有記帳的日期也計入；不包含未來日期。",
-  "v4InsightsCustomPosterSubtitle": "自訂區間收支總結"
+  "v4InsightsCustomPosterSubtitle": "自訂區間收支總結",
+  "projectAvatarLabel": "頭像",
+  "projectAvatarHint": "只在本專案頁顯示",
+  "projectAvatarPick": "選擇圖片",
+  "projectAvatarRemove": "移除",
+  "projectAvatarCloudOnly": "頭像需要開啟雲端同步才能儲存",
+  "projectAvatarUploadFailed": "頭像上傳失敗",
+  "imageBillingResultTitle": "已記錄 {count} 筆",
+  "imageBillingResultHint": "點開任意一筆可核對分類與金額",
+  "imageBillingUndoAll": "全部撤銷",
+  "imageBillingResultDone": "完成"
 }

@@ -13,6 +13,7 @@ import '../shared/scaffold/widgets/page_scaffold.dart';
 import '../tag/detail/bindings/tag_detail.dart' show tagDetailColor;
 import '../tag/tag_detail_page.dart';
 import 'project_edit_sheet.dart';
+import 'widgets/project_avatar_thumb.dart';
 
 /// 项目列表：当前账本里的项目及各自花销。
 ///
@@ -186,17 +187,23 @@ class ProjectListPage extends ConsumerWidget {
                     builder: (_) => TagDetailPage(
                         tagId: item.tag.id, tagName: item.tag.name))),
             child: Row(children: [
-              Container(
-                  width: 38,
-                  height: 38,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                      color: color, borderRadius: BorderRadius.circular(11)),
-                  child: Text(name.isEmpty ? ProjectTags.prefix : name.substring(0, 1),
-                      style: const TextStyle(
-                          fontSize: 16,
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600))),
+              ProjectAvatarThumb(
+                  fileId: ProjectTags.avatarIdOf(item.tag.name),
+                  size: 38,
+                  radius: 11,
+                  fallback: Container(
+                      width: 38,
+                      height: 38,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                          color: color,
+                          borderRadius: BorderRadius.circular(11)),
+                      child: Text(
+                          name.isEmpty ? ProjectTags.prefix : name.substring(0, 1),
+                          style: const TextStyle(
+                              fontSize: 16,
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600)))),
               const SizedBox(width: 12),
               Expanded(
                   child: Column(

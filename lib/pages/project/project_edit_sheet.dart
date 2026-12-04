@@ -1,15 +1,20 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:beecount_business_ui/beecount_business_ui.dart';
 import 'package:beecount_ui/beecount_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path/path.dart' as p;
 
 import '../../data/db.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers.dart';
+import '../../providers/sync_providers.dart' as sp;
 import '../../services/billing/post_processor.dart';
 import '../../services/data/tag_seed_service.dart';
+import '../../services/project/project_avatar_service.dart';
 import '../../services/project/project_tags.dart';
 import '../tag/detail/bindings/tag_detail.dart' show tagDetailColor;
 import '../tag/editor/bindings/tag_editor.dart';
@@ -47,10 +52,97 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
       widget.project?.color ?? TagSeedService.getRandomColor();
   bool _saving = false;
 
+  /// 云端头像文件 id（来自标签名里的 `|a=`），以及本次新选待上传的本地文件。
+  String? _avatarId;
+  File? _pickedAvatar;
+  bool _avatarBusy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _avatarId = widget.project == null
+        ? null
+        : ProjectTags.avatarIdOf(widget.project!.name);
+    // 目录预热后 [ProjectAvatarService.cacheFileSync] 才能同步取缓存；
+    // 预热完成后重建一次，否则首次打开编辑面板只能看到首字。
+    unawaited(ProjectAvatarService.warmUp().then((_) {
+      if (mounted) setState(() {});
+    }));
+  }
+
   @override
   void dispose() {
     _name.dispose();
     super.dispose();
+  }
+
+  /// 选图 → 压缩 → 立刻上传，拿到云端 fileId 后写本地缓存。
+  ///
+  /// 上传失败不阻断保存：头像丢了可以再选一次，但项目名/颜色不该因为网络
+  /// 抖动而存不下来。所以这里返回 null，由 [_save] 提示后继续保存。
+  Future<void> _pickAvatar() async {
+    if (_avatarBusy || _saving) return;
+    final l = AppLocalizations.of(context);
+    setState(() => _avatarBusy = true);
+    try {
+      final raw = await ProjectAvatarService.pick(ImageSource.gallery);
+      if (raw == null) return;
+      final compressed = await ProjectAvatarService.compress(raw);
+      final file = compressed ?? raw;
+      if (!mounted) return;
+      setState(() => _pickedAvatar = file);
+      await _uploadAvatar(silent: false, l: l);
+    } catch (e) {
+      if (mounted) {
+        showBeeToast(context, '${l.commonError}: $e', tone: BeeTone.error);
+      }
+    } finally {
+      if (mounted) setState(() => _avatarBusy = false);
+    }
+  }
+
+  Future<String?> _uploadAvatar(
+      {required bool silent, required AppLocalizations l}) async {
+    final file = _pickedAvatar;
+    if (file == null) return _avatarId;
+    try {
+      final provider = await ref.read(sp.beecountCloudProviderInstance.future);
+      if (provider == null) {
+        if (!silent && mounted) {
+          showBeeToast(context, l.projectAvatarCloudOnly, tone: BeeTone.warning);
+        }
+        return null;
+      }
+      final bytes = await ProjectAvatarService.bytesOf(file);
+      final result = await provider.uploadCategoryIcon(
+        bytes: bytes,
+        fileName: p.basename(file.path),
+        mimeType: ProjectAvatarService.mimeOf(file),
+      );
+      await ProjectAvatarService.writeCache(result.fileId, bytes);
+      final previous = _avatarId;
+      if (previous != null && previous != result.fileId) {
+        await ProjectAvatarService.remove(previous);
+      }
+      if (mounted) setState(() => _avatarId = result.fileId);
+      return result.fileId;
+    } catch (e) {
+      if (!silent && mounted) {
+        showBeeToast(context, l.projectAvatarUploadFailed,
+            tone: BeeTone.warning);
+      }
+      return null;
+    }
+  }
+
+  void _removeAvatar() {
+    if (_saving) return;
+    final previous = _avatarId;
+    setState(() {
+      _avatarId = null;
+      _pickedAvatar = null;
+    });
+    if (previous != null) unawaited(ProjectAvatarService.remove(previous));
   }
 
   Future<void> _save() async {
@@ -69,8 +161,14 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
       final scope = widget.project == null
           ? await ref.read(currentProjectScopeProvider.future)
           : ProjectTags.parse(widget.project!.name).scope;
+      // 本次新选了图但还没上传成功 → 再试一次（静默失败则保留原头像）。
+      var avatarId = _avatarId;
+      if (_pickedAvatar != null) {
+        avatarId = await _uploadAvatar(silent: true, l: l) ?? _avatarId;
+      }
       final saved = await saveTagDraft(ref.read(repositoryProvider),
-          name: ProjectTags.storageName(name, scope: scope),
+          name: ProjectTags.storageName(name,
+              scope: scope, avatarId: avatarId),
           color: _color,
           existing: widget.project);
       if (!mounted) return;
@@ -94,6 +192,37 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
     }
   }
 
+  /// 头像方块：优先本次新选的文件，其次本地缓存；都没有则回退首字 + 颜色。
+  Widget _avatarBox(
+      {required double size,
+      required double radius,
+      required double fontSize}) {
+    final picked = _pickedAvatar;
+    final cached =
+        _avatarId == null ? null : ProjectAvatarService.cacheFileSync(_avatarId!);
+    final file =
+        picked ?? ((cached != null && cached.existsSync()) ? cached : null);
+    final text = _name.text.trim();
+    return ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: Container(
+            width: size,
+            height: size,
+            color: tagDetailColor(_color, Colors.grey),
+            alignment: Alignment.center,
+            child: file != null
+                ? Image.file(file,
+                    width: size, height: size, fit: BoxFit.cover)
+                : Text(
+                    text.isEmpty
+                        ? ProjectTags.prefix
+                        : text.substring(0, 1),
+                    style: TextStyle(
+                        fontSize: fontSize,
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600))));
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -114,21 +243,7 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
                 children: [
               BeeSurface(
                   child: Row(children: [
-                Container(
-                    width: 34,
-                    height: 34,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                        color: tagDetailColor(_color, Colors.grey),
-                        borderRadius: BorderRadius.circular(10)),
-                    child: Text(
-                        _name.text.trim().isEmpty
-                            ? ProjectTags.prefix
-                            : _name.text.trim().substring(0, 1),
-                        style: const TextStyle(
-                            fontSize: 15,
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600))),
+                _avatarBox(size: 34, radius: 10, fontSize: 15),
                 const SizedBox(width: 12),
                 Expanded(
                     child: Text(
@@ -148,6 +263,42 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
                       controller: _name,
                       maxLength: ProjectTags.maxNameLength,
                       onChanged: (_) => setState(() {}))),
+              const SizedBox(height: 12),
+              BeeSurface(
+                  child: Row(children: [
+                _avatarBox(size: 64, radius: 16, fontSize: 24),
+                const SizedBox(width: 14),
+                Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                      Text(l.projectAvatarLabel,
+                          style: const TextStyle(
+                              fontSize: 14, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 3),
+                      Text(l.projectAvatarHint,
+                          style: TextStyle(
+                              fontSize: 11, color: Theme.of(context).hintColor)),
+                      const SizedBox(height: 8),
+                      Row(children: [
+                        BeeButton(
+                            label: l.projectAvatarPick,
+                            kind: BeeButtonKind.secondary,
+                            compact: true,
+                            onPressed:
+                                (_avatarBusy || _saving) ? null : _pickAvatar),
+                        if (_pickedAvatar != null || _avatarId != null) ...[
+                          const SizedBox(width: 8),
+                          BeeButton(
+                              label: l.projectAvatarRemove,
+                              kind: BeeButtonKind.secondary,
+                              compact: true,
+                              onPressed: _saving ? null : _removeAvatar)
+                        ]
+                      ])
+                    ]))
+              ])),
               const SizedBox(height: 12),
               BeeSurface(
                   child: Column(

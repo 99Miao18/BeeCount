@@ -15,6 +15,8 @@ import '../services/billing/post_processor.dart';
 import '../services/data/tag_seed_service.dart';
 import 'package:beecount_ui/beecount_ui.dart';
 
+import 'image_billing_result_sheet.dart';
+
 /// 图片记账入口(相册/相机)。瘦身后:UI 流程 + 兜底,业务调 [AiBookkeeper]。
 class ImageBillingHelper {
   /// 从相册选择图片并自动记账
@@ -139,6 +141,21 @@ class ImageBillingHelper {
         attachments: autoAddAttachment,
       );
       if (!context.mounted) return;
+
+      // 多笔：列出「刚记了哪几笔」。以前只弹 toast，用户想去核对只能翻明细，
+      // 而明细里同一天可能混着别的账，看不出哪几笔是这次识别的。
+      if (result.savedCount > 1) {
+        await showImageBillingResultSheet(context, ref,
+            result: result, ledgerId: currentLedger.id);
+        if (context.mounted && result.unconvertedCurrencies.isNotEmpty) {
+          showBeeToast(
+              context,
+              l10n.aiBillingRateMissingHint(
+                  result.unconvertedCurrencies.join('、')),
+              tone: BeeTone.warning);
+        }
+        return;
+      }
 
       final firstBill = result.firstBill!;
       final typeText = firstBill.type?.name == 'income'
