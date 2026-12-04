@@ -1187,11 +1187,6 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
 
   Future<void> _confirmCardDiscard() async {
     if (_isSubmitting || _discardConfirmed) return;
-    // 诊断用：万一「不该弹的时候弹了」，这行日志能直接告诉我们当时的上下文
-    // （是不是根路由、当前 tab、是否可见、草稿是否真存在）。
-    debugPrint('[BCC] 放弃记账弹窗: isFirst=${ModalRoute.of(context)?.isFirst} '
-        'tab=${ref.read(bottomTabIndexProvider)} '
-        'ticker=${TickerMode.of(context)} draft=$_hasCardDraft');
     // Android may deliver the same back action after hiding the IME. Dismiss
     // inline editing first, keeping the draft and custom keypad in place.
     if (_noteFocusNode.hasFocus) {
@@ -1575,11 +1570,23 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
     final tabIndex = ref.watch(bottomTabIndexProvider);
     final interceptBack = TickerMode.of(context) &&
         (route?.isFirst != true || tabIndex == kRecordingTabIndex);
+    final canPop = !interceptBack ||
+        (!_isSubmitting && (_discardConfirmed || !_hasCardDraft));
     return PopScope(
-      canPop: !interceptBack ||
-          (!_isSubmitting && (_discardConfirmed || !_hasCardDraft)),
+      canPop: canPop,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) _confirmCardDiscard();
+        if (didPop) return;
+        // 关键：`canPop` 只决定「能不能 pop」，而一次返回一旦被任何 PopScope
+        // 拦下（这里是主壳的「再按一次退出应用」），**所有**注册的回调都会收到
+        // didPop=false。所以不能见到 !didPop 就弹窗，必须确认「这次拦截是本页
+        // 造成的」——即本页的 canPop 就是 false。否则用户只是按了一下返回退出
+        // 应用，明细页却跟着弹出「放弃本次记账？」。
+        if (!canPop) {
+          // 诊断用：确认「这次拦截确实是本页造成的」时，把上下文记下来。
+          debugPrint('[BCC] 放弃记账弹窗: isFirst=${route?.isFirst} tab=$tabIndex '
+              'ticker=${TickerMode.of(context)} draft=$_hasCardDraft');
+          _confirmCardDiscard();
+        }
       },
       child: AbsorbPointer(
         absorbing: _isSubmitting,

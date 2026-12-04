@@ -5,7 +5,10 @@
 所有定制都不涉及服务端，云端仍是官方 1.x 接口。
 
 **基线**：`4fc788e`（上游 2026-11-25，feat(ai): 支持连续查账、账期复盘和记账后继续作答 #655）
-**当前已合并到**：上游 `cddb72c8`（2026-11-28）的部分提交，见下表。
+**当前已合并到**：上游 `a432dcd2`（2026-12-02，洞察页自定义时间 #681），见下表。
+
+> 别靠记忆判断「这条合没合」：跑 `python tool/custom/upstream_status.py`，它用 blob
+> 内容哈希逐文件比对上游 main，输出 merged / partial / missing 三态。
 
 ---
 
@@ -100,6 +103,31 @@
 | `e20502e0` #661 | iOS 皮肤合集购买与全屏试穿 | 与 Android 无关，不合并 |
 | `cddb72c8` #668 | iOS 付费皮肤构建开关（CI） | 与 Android 无关，不合并 |
 
+### 第三批（2026-12-03）
+
+| 上游提交 | 内容 | 处理方式 |
+| --- | --- | --- |
+| `a432dcd2` #681 | 洞察页自定义时间入口 + 按跨度自动分桶（天/月/年），打通分类下钻、AI 复盘与分享海报的日期口径 | `git apply --reject`，5 处 `.rej` 手工收（见下） |
+
+**#681 的冲突点（4 处业务 + 3 处文案）**
+
+| 文件 | 原因 | 处理 |
+| --- | --- | --- |
+| `lib/pages/main/analytics_page.dart` | 定制版在这页加了「账本切换」与页头改造，行号整体位移 | 手工补 3 处：`custom_range_dialog` 的 import、`activeCustomRange` 计算 + 塞进 `_queryKey` 元组、AI 按钮闭包里捕获并比对 `customRange` |
+| `lib/pages/shared/sharing/bindings/month_summary_poster.dart` | 定制版没有 `communityMark` 参数，上下文对不上 | 手工按语义改成 `isCustom` 三分支（页头文案 / 标题 / 结余标签） |
+| `lib/l10n/app_{en,zh,zh_TW}.arb` | 冲突点在 `githubHonorRewardCoCreator`（社区荣誉，我们没合），新键整块被拒 | 脚本取 `.rej` 里的 `+` 行，跳过那条不存在的键，追加到文件末尾并校验 JSON；en/zh/zh_TW 各补 39 行，三语键集一致（44 个新键） |
+
+**生成文件照旧不打补丁**：`lib/l10n/app_localizations*.dart` 由 CI 的
+`flutter build apk`（`generate: true` + `synthetic-package: false`）重新生成。
+所以本地 arb 改完即可，不要去手改生成物。
+
+**ko / ru 没有这批新键**：Flutter 会自动回退模板（英文），不影响构建。
+
+**后续 9 条不合并**（2026-12-03 评估）：`e20502e0`/`cddb72c8`（iOS 付费皮肤、CI）、
+`9636a7b9`/`cb09f44c`/`f7a26053`/`b93d63fa`/`6291ee2a`（社区皮肤、捐赠名单、荣誉体系）、
+`49770f64`（暗色皮肤标签，我们隐藏了皮肤入口）、`3634c187`（Squash Merge 文档）。
+理由统一：定制版剥掉了会员/皮肤/捐赠入口，这些代码进来只会增加合并面。
+
 ---
 
 ## 三、定制功能清单（上游没有的）
@@ -128,3 +156,32 @@
 5. 生成文件全部交给 CI 重新生成。
 6. 自检：括号平衡、相对导入、5 个 arb 可解析。
 7. **确认无误只 push 一次**，避免连续触发构建（该仓库曾因高频构建被 GitHub 关闭 Actions）。
+
+---
+
+## 五、怎么判断「上游这条合没合」
+
+**不要靠记忆，也不要只看 `git log`** —— 定制分支是「基线 + 手工合并的上游提交」，
+`git log` 看不到上游提交号，于是出现过「12-01 已经把 #660 合了，12-03 又当成待办
+评估一遍」这种返工。
+
+```bash
+python tool/custom/upstream_status.py            # 最近 40 条
+python tool/custom/upstream_status.py --limit 100
+python tool/custom/upstream_status.py --since 2026-11-25
+```
+
+输出三态，判定依据是**内容哈希**（GitHub 给的文件 blob sha 对比我们 HEAD 里的同
+路径 blob，git 的 blob sha 就是内容哈希，相等即「这段改动已在树里」）：
+
+| 状态 | 含义 | 该怎么做 |
+| --- | --- | --- |
+| `merged` | 该提交改的每个文件内容都与上游一致 | 已合，**别再评估** |
+| `partial` | 合过，但被定制改回去了 / 我们在同文件上有别的改动 | 已合，看本文件对应批次的「定制取舍」 |
+| `missing` | 一个文件都对不上 | 真没合；先看本文件有没有「不合并」的决定，再评估 |
+
+Token 走 `git credential fill`（与推送脚本同一套），只读；本机 git 协议 SSL 不通，
+脚本全部走 `https://api.github.com`，不需要 `git fetch`，也不需要 upstream remote。
+
+**每次都记一笔**：合完在本文件「二、合并批次」追加一行（上游 sha、PR 号、内容、
+冲突处理），并在该批次里写清「定制取舍」—— 半年后回来看的是这张表，不是提交历史。
