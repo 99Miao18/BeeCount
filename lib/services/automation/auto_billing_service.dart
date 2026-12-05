@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../ai/core/bill_info.dart';
 import '../../ai/core/prompt_builder.dart';
 import '../../ai/providers/ai_provider_config.dart';
 import '../../utils/app_localizations_resolver.dart';
@@ -26,6 +28,17 @@ class AutoBillingService {
   static const _ledgerIdKey = 'current_ledger_id';
   static const _processedScreenshotsKey = 'processed_screenshots';
 
+  /// 后台记账成功后暂存结果的 prefs 键：JSON 化的 BookkeepingResult + ledgerId。
+  ///
+  /// 后台（锁屏/别的应用）里不能弹结果卡，只能发通知；用户点通知回到 App
+  /// 时由 [_consumePendingResult] 取出并弹卡。存 JSON 而不是只存交易 ID：
+  /// BillInfo 是 AI 当时提取的原件（分类名/账户名/金额），重查 DB 再反推
+  /// 会有语义损失，且 toJson/fromJson 是无损往返。
+  static const _pendingResultKey = 'auto_billing_pending_result';
+
+  /// 通知 payload 里标识「这是图片记账结果通知」的魔法串。
+  static const _resultPayload = 'image_billing_result';
+
   final ProviderContainer _container;
   final FlutterLocalNotificationsPlugin _notificationsPlugin =
       FlutterLocalNotificationsPlugin();
@@ -38,6 +51,80 @@ class AutoBillingService {
   AutoBillingService(this._container) {
     _initNotifications();
     _loadProcessedScreenshots();
+  }
+
+  /// 序列化结果到 prefs（后台记账成功时调用）。
+  Future<void> _savePendingResult(BookkeepingResult result, int ledgerId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final encoded = jsonEncode({
+        'ledgerId': ledgerId,
+        'failedCount': result.failedCount,
+        'transactionIds': result.transactionIds,
+        'bills': [for (final b in result.savedBills) b.toJson()],
+      });
+      await prefs.setString(_pendingResultKey, encoded);
+    } catch (e) {
+      logger.warning('AutoBilling', '暂存后台记账结果失败(仅影响点通知弹卡): $e');
+    }
+  }
+
+  /// 取出并清掉暂存结果（点通知回 App / 冷启动时调用）。
+  ///
+  /// 返回 null = 没有暂存或已损坏（损坏时顺手清掉，不留垃圾）。
+  Future<({BookkeepingResult result, int ledgerId})?>
+      _consumePendingResult() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_pendingResultKey);
+      if (raw == null) return null;
+      await prefs.remove(_pendingResultKey);
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final result = BookkeepingResult(
+        savedBills: [
+          for (final b in (map['bills'] as List? ?? const []))
+            BillInfo.fromJson(b as Map<String, dynamic>),
+        ],
+        transactionIds: [
+          for (final id in (map['transactionIds'] as List? ?? const []))
+            (id as num).toInt(),
+        ],
+        failedCount: (map['failedCount'] as num?)?.toInt() ?? 0,
+      );
+      final ledgerId = (map['ledgerId'] as num?)?.toInt();
+      if (ledgerId == null ||
+          result.transactionIds.isEmpty ||
+          result.savedBills.length != result.transactionIds.length) {
+        return null;
+      }
+      return (result: result, ledgerId: ledgerId);
+    } catch (e) {
+      logger.warning('AutoBilling', '读取暂存记账结果失败: $e');
+      return null;
+    }
+  }
+
+  /// 用户点了记账结果通知（前台/后台切回）：取出暂存结果并弹结果卡。
+  ///
+  /// 冷启动场景下 Navigator 可能还没挂好（splash 阶段），这里轮询等 ctx
+  /// 就绪，最多 5 次 × 600ms；超过就放弃（结果已被消费，不弹卡只打日志）。
+  Future<void> _handleResultNotificationTap() async {
+    final pending = await _consumePendingResult();
+    if (pending == null) return;
+    BuildContext? ctx;
+    for (var i = 0; i < 5; i++) {
+      ctx = globalNavigatorKey.currentContext;
+      if (ctx != null) break;
+      await Future.delayed(const Duration(milliseconds: 600));
+    }
+    if (ctx == null || !ctx.mounted) {
+      logger.warning('AutoBilling', '点通知弹卡失败: 导航未就绪');
+      return;
+    }
+    logger.info('AutoBilling',
+        '点通知弹结果卡: 成功=${pending.result.savedCount} ledger=${pending.ledgerId}');
+    unawaited(showImageBillingResultSheet(ctx,
+        result: pending.result, ledgerId: pending.ledgerId));
   }
 
   /// 解析当前账本 ID(Provider → SharedPreferences → 数据库默认)。
@@ -70,7 +157,26 @@ class AutoBillingService {
 
     // 同 _showNotification:通知子系统任何异常都不允许影响记账主流程
     try {
-      await _notificationsPlugin.initialize(initSettings);
+      await _notificationsPlugin.initialize(
+        initSettings,
+        // 用户点通知（App 在后台被点击唤醒）时触发：结果通知带了
+        // [_resultPayload] payload，命中就弹结果卡。
+        onDidReceiveNotificationResponse: (resp) {
+          if (resp.payload == _resultPayload) {
+            unawaited(_handleResultNotificationTap());
+          }
+        },
+      );
+      // 冷启动：用户从通知点进来时 App 进程是新起的，上面的回调不会触发，
+      // 启动详情里带着那条通知的 payload —— 同样命中就弹卡（弹卡函数内部
+      // 会等 Navigator 就绪）。
+      final launch =
+          await _notificationsPlugin.getNotificationAppLaunchDetails();
+      final payload = launch?.notificationResponse?.payload;
+      if (launch?.didNotificationLaunchApp == true &&
+          payload == _resultPayload) {
+        unawaited(_handleResultNotificationTap());
+      }
     } catch (e) {
       logger.warning('AutoBilling', '通知初始化失败(仅影响进度通知,不影响记账): $e');
     }
@@ -321,24 +427,32 @@ class AutoBillingService {
       _container.read(statsRefreshProvider.notifier).state++;
       await PostProcessor.runC(_container, ledgerId: ledgerId, tags: true);
 
+      // 多笔时给一张可核对的结果卡：手动相册/相机入口早就有，自动截图这条
+      // 链路以前只发通知，用户回到 App 根本看不出刚才记了哪几笔。
+      // 只在 App 前台时直接弹 —— 后台（锁屏/别的应用）里突然跳一个弹层会打
+      // 断人，那种场景只发通知，用户点通知回 App 时由通知回调弹卡。
+      final isForeground =
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
       if (showNotification) {
-        final l10n =
-            resolveAppLocalizations(null);
+        final l10n = resolveAppLocalizations(null);
+        final isMulti = result.savedCount > 1;
+        // 多笔成功且 App 在后台：先暂存结果再发通知。通知带 payload，用户点
+        // 通知回 App 时弹结果卡（前台已在下面直接弹，不走通知点击，也不暂存
+        // —— 暂存了反而会在下次点旧通知时重复弹卡）。
+        if (isMulti && !isForeground) {
+          await _savePendingResult(result, ledgerId);
+        }
         await _showFinalNotification(
           progressId: notificationId,
           finalId: resultNotificationId,
           title: _successTitle(result, l10n),
           body: _successBody(result, l10n),
+          payload: isMulti && !isForeground ? _resultPayload : null,
         );
       }
       logger.info('AutoBilling', '自动记账成功',
           'ids=${result.transactionIds}, 总金额=${result.totalAbsAmount}');
-      // 多笔时给一张可核对的结果卡：手动相册/相机入口早就有，自动截图这条
-      // 链路以前只发通知，用户回到 App 根本看不出刚才记了哪几笔。
-      // 只在 App 前台时弹 —— 后台（锁屏/别的应用）里突然跳一个弹层会打断人，
-      // 那种场景仍然只发通知。
-      if (result.savedCount > 1 &&
-          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      if (result.savedCount > 1 && isForeground) {
         final ctx = globalNavigatorKey.currentContext;
         if (ctx != null) {
           unawaited(showImageBillingResultSheet(ctx,
@@ -510,6 +624,7 @@ class AutoBillingService {
     required int id,
     required String title,
     required String body,
+    String? payload,
   }) async {
     final l10n = resolveAppLocalizations(null);
     // 显式确保渠道存在并刷新本地化名字/描述(缺失时创建,已存在时刷新,
@@ -544,7 +659,8 @@ class AutoBillingService {
     );
 
     try {
-      await _notificationsPlugin.show(id, title, body, details);
+      await _notificationsPlugin.show(id, title, body, details,
+          payload: payload);
     } catch (e) {
       logger.warning('AutoBilling',
           '通知发送失败(未授权通知时属预期,不中断记账流程): $e');
@@ -567,8 +683,10 @@ class AutoBillingService {
     required int finalId,
     required String title,
     required String body,
+    String? payload,
   }) async {
-    await _showNotification(id: finalId, title: title, body: body);
+    await _showNotification(
+        id: finalId, title: title, body: body, payload: payload);
   }
 
   /// 释放资源(AI 服务无 native handle,不需要 dispose,保留方法以备后续添加)

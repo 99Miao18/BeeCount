@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:beecount_business_ui/beecount_business_ui.dart';
 import 'package:beecount_ui/beecount_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -233,6 +234,10 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final colors = TagSeedService.getColorPalette();
+    final hintColor = Theme.of(context).hintColor;
+    final nameLength = _name.text.trim().runes.length;
+    final hasAvatar = _pickedBytes != null || _avatarId != null;
+
     return BeeSheet(
         title: widget.project == null ? l.projectCreateTitle : l.projectEditTitle,
         footer: Padding(
@@ -240,71 +245,107 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
             child: BeeButton(
                 label: l.commonSave, onPressed: _saving ? null : _save)),
         child: SingleChildScrollView(
-            // 色板三行，小屏 + 键盘时必须能滚，不能溢出到红黑条。
+            // 键盘弹起 / 小屏时整体可滚，避免红黑溢出条。
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.only(bottom: 4),
+            padding: const EdgeInsets.only(bottom: 16),
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+              // 身份卡：头像与名称同排，标题行右侧放字数，字段宽度与标题对齐。
+              // 之前是「小头像预览 + 名称框 + 大头像块」三张卡叠加，左边缘层层
+              // 错位、字数还飘在框外，看起来高高低低。
               BeeSurface(
-                  child: Row(children: [
-                _avatarBox(size: 34, radius: 10, fontSize: 15),
-                const SizedBox(width: 12),
-                Expanded(
-                    child: Text(
-                        _name.text.trim().isEmpty
-                            ? l.projectNameLabel
-                            : _name.text.trim(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w600)))
-              ])),
-              const SizedBox(height: 12),
-              BeeSurface(
-                  child: BeeField(
-                      label: l.projectNameLabel,
-                      hint: l.projectNameHint,
-                      controller: _name,
-                      maxLength: ProjectTags.maxNameLength,
-                      onChanged: (_) => setState(() {}))),
-              const SizedBox(height: 12),
-              BeeSurface(
-                  child: Row(children: [
-                _avatarBox(size: 64, radius: 16, fontSize: 24),
-                const SizedBox(width: 14),
-                Expanded(
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                      Text(l.projectAvatarLabel,
-                          style: const TextStyle(
-                              fontSize: 14, fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 3),
-                      Text(l.projectAvatarHint,
-                          style: TextStyle(
-                              fontSize: 11, color: Theme.of(context).hintColor)),
-                      const SizedBox(height: 8),
-                      Row(children: [
-                        BeeButton(
-                            label: l.projectAvatarPick,
-                            kind: BeeButtonKind.secondary,
-                            compact: true,
-                            onPressed:
-                                (_avatarBusy || _saving) ? null : _pickAvatar),
-                        if (_pickedBytes != null || _avatarId != null) ...[
-                          const SizedBox(width: 8),
-                          BeeButton(
-                              label: l.projectAvatarRemove,
-                              kind: BeeButtonKind.secondary,
-                              compact: true,
-                              onPressed: _saving ? null : _removeAvatar)
-                        ]
-                      ])
-                    ]))
-              ])),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      GestureDetector(
+                          onTap: (_avatarBusy || _saving) ? null : _pickAvatar,
+                          child: Stack(children: [
+                            _avatarBox(size: 56, radius: 16, fontSize: 22),
+                            // 右下角小相机角标，提示头像可点。
+                            Positioned(
+                                right: 0,
+                                bottom: 0,
+                                child: Container(
+                                    width: 20,
+                                    height: 20,
+                                    decoration: BoxDecoration(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                            color: BeeCardTheme.of(context)
+                                                .overlay,
+                                            width: 2)),
+                                    child: const Icon(Icons.camera_alt,
+                                        size: 11, color: Colors.white)))
+                          ])),
+                      const SizedBox(width: 14),
+                      Expanded(
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                            Row(children: [
+                              Text(l.projectNameLabel,
+                                  style: TextStyle(
+                                      fontSize: 11, color: hintColor)),
+                              const Spacer(),
+                              Text('$nameLength/${ProjectTags.maxNameLength}',
+                                  style: TextStyle(
+                                      fontSize: 10, color: hintColor))
+                            ]),
+                            const SizedBox(height: 4),
+                            BeeField(
+                                label: l.projectNameLabel,
+                                showLabel: false,
+                                hint: l.projectNameHint,
+                                controller: _name,
+                                // 不用 maxLength：它会把计数画在字段外侧，
+                                // 和标题行的字数重复且不对齐。
+                                inputFormatters: [
+                                  LengthLimitingTextInputFormatter(
+                                      ProjectTags.maxNameLength)
+                                ],
+                                onChanged: (_) => setState(() {}))
+                          ]))
+                    ]),
+                    const SizedBox(height: 10),
+                    Row(children: [
+                      TextButton.icon(
+                          onPressed:
+                              (_avatarBusy || _saving) ? null : _pickAvatar,
+                          style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 4),
+                              minimumSize: const Size(0, 36)),
+                          icon: const Icon(Icons.add_photo_alternate_outlined, size: 16),
+                          label: Text(l.projectAvatarPick,
+                              style: const TextStyle(fontSize: 12))),
+                      if (hasAvatar)
+                        TextButton(
+                            onPressed: _saving ? null : _removeAvatar,
+                            style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 4),
+                                minimumSize: const Size(0, 36)),
+                            child: Text(l.projectAvatarRemove,
+                                style: TextStyle(
+                                    fontSize: 12, color: hintColor))),
+                      const Spacer(),
+                      Flexible(
+                          child: Text(l.projectAvatarHint,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                  fontSize: 10, color: hintColor)))
+                    ])
+                  ])),
               const SizedBox(height: 12),
               BeeSurface(
                   child: Column(

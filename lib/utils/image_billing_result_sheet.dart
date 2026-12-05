@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/app_localizations.dart';
 import '../pages/ai/chat/widgets/bill_card_widget.dart';
+import '../pages/transaction/transaction_editor_page.dart';
 import '../providers.dart';
 import '../services/ai/bookkeeping_result.dart';
 import '../services/billing/post_processor.dart';
+import '../services/system/logger_service.dart';
 
 /// 图片识别「一次记了多笔」的结果卡。
 ///
@@ -55,6 +57,15 @@ class _ImageBillingResultSheetState
   late final Set<int> _undone = <int>{};
   bool _busy = false;
 
+  @override
+  void initState() {
+    super.initState();
+    // 诊断用：以后用户说"没看到结果卡"，先看这行有没有打出来，能区分
+    // 「没走到」和「弹了但被划掉」。
+    logger.info('ImageBilling',
+        '结果卡弹出: 成功=${widget.result.savedCount} 失败=${widget.result.failedCount}');
+  }
+
   List<int> get _alive => [
         for (final id in widget.result.transactionIds)
           if (!_undone.contains(id)) id
@@ -83,6 +94,14 @@ class _ImageBillingResultSheetState
     } else {
       showBeeToast(context, l.aiChatUndoFailed, tone: BeeTone.warning);
     }
+  }
+
+  void _edit(int txId) {
+    final navigator = Navigator.of(context);
+    navigator.pop();
+    navigator.push(MaterialPageRoute<void>(
+        builder: (_) => TransactionEditorPage(
+            initialKind: 'expense', editingTransactionId: txId)));
   }
 
   @override
@@ -134,7 +153,13 @@ class _ImageBillingResultSheetState
                       isUndone: undone,
                       onUndo: (txId == null || undone || _busy)
                           ? null
-                          : () => _undoIds([txId]));
+                          : () => _undoIds([txId]),
+                      // 就在这里改分类/金额：卡片上「编辑」直接进交易编辑页，
+                      // 省得再去明细里翻（用户记忆里的"在结果卡里确认分类"就是
+                      // 这个动作）。
+                      onEdit: (txId == null || undone)
+                          ? null
+                          : () => _edit(txId));
                 })),
         const SizedBox(height: 12),
         Row(children: [
