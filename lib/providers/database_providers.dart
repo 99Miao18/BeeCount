@@ -118,7 +118,7 @@ final _currentLedgerPersist = Provider<Future<void>>((ref) {
   });
   // 运行期守护：账本列表变化（被别人删掉 / 全量拉取重建了 id）时，如果当前
   // 选中的账本没了，立刻切到第一个。没有这段，删除账本后原地停留会一路空数据。
-  ref.listen<List<Ledger>>(ledgersStreamProvider, (prev, next) {
+  ref.listen<AsyncValue<List<Ledger>>>(ledgersStreamProvider, (prev, next) {
     final list = next.valueOrNull;
     if (list == null || list.isEmpty) return;
     final cur = ref.read(currentLedgerIdProvider);

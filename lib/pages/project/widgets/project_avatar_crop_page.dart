@@ -98,7 +98,7 @@ class _ProjectAvatarCropPageState extends State<ProjectAvatarCropPage> {
                     child: ColoredBox(
                       color: Colors.black,
                       child: InteractiveViewer(
-                        controller: _controller,
+                        transformationController: _controller,
                         minScale: 1,
                         maxScale: 6,
                         // 只在视口内平移，避免拖出黑边后截到空白。
