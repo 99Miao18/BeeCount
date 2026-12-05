@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:beecount_ui/beecount_ui.dart';
 import 'package:beecount_business_ui/beecount_business_ui.dart';
-import '../shared/resources/bindings/recording_category_icon.dart';
+import '../shared/resources/bindings/category_icon_badge.dart';
 import '../shared/scaffold/widgets/page_scaffold.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
@@ -18,6 +18,8 @@ import '../../services/system/logger_service.dart';
 import '../../l10n/app_localizations.dart';
 import '../../utils/category_utils.dart';
 import 'category_edit_page.dart';
+import 'manage/bindings/category_icon_align_sheet.dart';
+import 'manage/bindings/category_maintenance_sheets.dart';
 
 part 'manage/bindings/category_management_actions.dart';
 part 'manage/bindings/category_management_bindings.dart';

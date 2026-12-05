@@ -22,12 +22,16 @@ class BeeResourceHero extends StatelessWidget {
       this.titleWidget,
       this.beforeIdentity,
       this.fitMetricValues = false,
+      this.trailing,
       this.prefix = ''});
   final String title, caption, amountLabel, amount, prefix;
   final Widget icon;
   final Widget? titleWidget;
   final Widget? beforeIdentity;
   final bool fitMetricValues;
+
+  /// 金额右侧的可选装饰（如项目头像缩略图）。默认 null 时布局与原先完全一致。
+  final Widget? trailing;
   final List<BeeResourceMetric> metrics;
   @override
   Widget build(BuildContext context) {
@@ -77,14 +81,21 @@ class BeeResourceHero extends StatelessWidget {
               const SizedBox(height: 21),
               Text(amountLabel, style: TextStyle(fontSize: 11, color: muted)),
               const SizedBox(height: 4),
-              Align(
-                  alignment: Alignment.centerLeft,
-                  child: BeeMoney(
-                      amount: amount,
-                      prefix: prefix.isEmpty ? null : prefix,
-                      prefixSize: 19,
-                      size: compact ? 29 : 33,
-                      lineHeight: 1.45)),
+              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Expanded(
+                    child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: BeeMoney(
+                            amount: amount,
+                            prefix: prefix.isEmpty ? null : prefix,
+                            prefixSize: 19,
+                            size: compact ? 29 : 33,
+                            lineHeight: 1.45))),
+                if (trailing != null) ...[
+                  const SizedBox(width: 12),
+                  trailing!
+                ]
+              ]),
               if (metrics.isNotEmpty) ...[
                 const SizedBox(height: 18),
                 const Divider(height: 1, thickness: 1),

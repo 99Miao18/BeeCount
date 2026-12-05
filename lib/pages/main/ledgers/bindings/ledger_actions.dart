@@ -92,6 +92,18 @@ mixin _LedgerActions on ConsumerState<LedgersPageNew> {
   Future<void> _showLocalLedgerActions(BuildContext _, LedgerDisplayItem ledger,
       {String? initialAction}) async {
     final isOwner = ledger.myRole == 'owner';
+    // 共享账本的 Editor 没有删账本权限：服务端 push 路径只挡
+    // ledger / ledger_snapshot，不挡 transaction，所以「删本地账本」的 N 条
+    // transaction:delete 会把 Owner 的云端数据真删光。Editor 唯一正确的
+    // 语义是「退出账本」（DELETE /members/{id}），入口统一收到成员页。
+    final isSharedEditor = ledger.isShared && !isOwner;
+    // 有没有云端副本。纯本地删除只对「没上过云」的账本安全：云端账本在
+    // 本地删掉后，下一次 syncLedgersFromServer 会按空账本重新 insert 回来，
+    // 而补历史只在启动 bootstrap 对「新 insert 的账本」跑一次 —— 会留下一个
+    // 永远补不回历史的空账本。所以云端账本只给「删除」（云端一起删，Owner）
+    // 和「退出」（Editor）。
+    final localRow = await ref.read(repositoryProvider).getLedgerById(ledger.id);
+    final hasCloudCopy = (localRow?.syncId?.isNotEmpty ?? false);
     final isBeeCountCloud =
         ref.read(activeCloudConfigProvider).valueOrNull?.type ==
             CloudBackendType.beecountCloud;
@@ -135,13 +147,22 @@ mixin _LedgerActions on ConsumerState<LedgersPageNew> {
                         label: l.ledgersClear,
                         icon: const BeeLineIcon('ListX'),
                         danger: true),
-                  // Local copy removal remains available to editors as in the original.
-                  BeeAction(
-                      id: 'deleteLocal',
-                      label: l.ledgersDeleteLocal,
-                      icon: const BeeLineIcon('FolderMinus'),
-                      danger: true),
-                  if (isOwner)
+                  // Editor 不给「删除」，给「退出账本」。
+                  if (isSharedEditor)
+                    BeeAction(
+                        id: 'leave',
+                        label: l.sharedMembersLeaveCta,
+                        icon: const BeeLineIcon('LogOut'),
+                        danger: true),
+                  // 纯本地账本（没上过云）：删了就是删了，走 localOnly，
+                  // 不产生任何会被服务端拒绝的 change。
+                  if (!isSharedEditor && !hasCloudCopy)
+                    BeeAction(
+                        id: 'deleteLocal',
+                        label: l.ledgersDelete,
+                        icon: const BeeLineIcon('Trash2'),
+                        danger: true),
+                  if (isOwner && hasCloudCopy)
                     BeeAction(
                         id: 'delete',
                         label: l.ledgersDelete,
@@ -211,6 +232,11 @@ mixin _LedgerActions on ConsumerState<LedgersPageNew> {
       await _handleClearLedger(context, ledger);
     } else if (action == 'deleteLocal') {
       await _handleDeleteLocalLedgerOnly(context, ledger);
+    } else if (action == 'leave') {
+      // Editor 不能删账本，只能退出：送到成员页，页内有「退出账本」
+      // （DELETE /members/{id}，再由 server 广播 member_change.removed
+      // 触发本地 purge）。退出请求只在这一处发，避免两套确认文案。
+      await _openSharedMembersForLeave(ledger);
     } else if (action == 'delete') {
       await _handleDeleteLocalLedger(context, ledger);
     }
@@ -289,13 +315,11 @@ mixin _LedgerActions on ConsumerState<LedgersPageNew> {
         if (confirmed != true) return;
       }
 
-      await repo.updateLedger(
-        id: ledger.id,
-        name: result.name.trim(),
-        currency: result.currency,
-        monthStartDay: result.monthStartDay,
-      );
-
+      final editedName = result.name.trim();
+      final name = editedName == ledgerData.name ? null : editedName;
+      final day = result.monthStartDay == ledgerData.monthStartDay
+          ? null
+          : result.monthStartDay;
       if (currencyChanged) {
         // 先强制拉一次「以新主币种为 base」的汇率:改币种瞬间本地通常还没有
         // 这一组(汇率按本位币基准存),不拉的话重算会因缺汇率整体跳过
@@ -303,18 +327,26 @@ mixin _LedgerActions on ConsumerState<LedgersPageNew> {
         // 的全部外币(无账户币种不在 usedCurrencies 里)。拉取失败也继续——
         // 缺汇率的笔退化 =amount,由 L11 横幅兜底,绝不保留旧口径错值。
         final foreign = await repo.getLedgerForeignCurrencies(ledger.id);
+        if (!mounted) return;
         await refreshExchangeRatesFromUi(ref,
             force: true,
+            newLedgerBase: result.currency,
             extraQuotes: {...foreign, ledgerData.currency.toUpperCase()});
-        // 全量重算(逐笔记 change,L13);缺汇率的笔留待 L11 横幅
-        final n =
-            await repo.recalcNativeAmountsForLedger(ledger.id, result.currency);
+        final n = await repo.updateLedgerAndRecalculateAmounts(
+          id: ledger.id,
+          currency: result.currency,
+          name: name,
+          monthStartDay: day,
+        );
         if (mounted && n > 0) {
           showBeeToast(
               context, AppLocalizations.of(context).recalcForeignTxDone(n),
               tone: BeeTone.success);
         }
+      } else {
+        await repo.updateLedger(id: ledger.id, name: name, monthStartDay: day);
       }
+      if (!mounted) return;
 
       // 刷新信号必须在 sync 之前发(反馈19):改主币种重算产生几百条 change,
       // push 可能耗时数十秒甚至失败,原先信号排在 await sync 之后导致首页/
@@ -334,21 +366,10 @@ mixin _LedgerActions on ConsumerState<LedgersPageNew> {
         logger.warning('LedgersPage', '改账本元数据后同步失败(本地已生效,下次同步重试): $e');
       }
 
-      // 起始日影响小部件「本月」口径,立即刷新
-      try {
-        final repository = ref.read(repositoryProvider);
-        final redForIncome = ref.read(incomeExpenseColorSchemeProvider);
-        // 没有 BuildContext,靠 languageProvider 还原当前 App 语言(见
-        // widget_manager.dart resolveWidgetLocalizations 文档)。
-        await WidgetManager().updateAllWidgetsLocalized(
-          repository,
-          ledger.id,
-          ref.read(primaryColorProvider),
-          explicitLocale: ref.read(languageProvider),
-          redForIncome: redForIncome,
-          baseCurrency: ref.read(baseCurrencyProvider),
-        );
-      } catch (_) {}
+      // 起始日影响当前账本小组件的本月统计。
+      if (mounted && ledger.id == ref.read(currentLedgerIdProvider)) {
+        await updateAppWidget(ref);
+      }
     } catch (e) {
       if (!mounted) return;
       await _ledgerError(context,
@@ -419,10 +440,40 @@ mixin _LedgerActions on ConsumerState<LedgersPageNew> {
     }
   }
 
-  /// 仅删除本地账本（保留云端备份）
+  /// 把共享账本的 Editor 引导到成员页（页内「退出账本」）。
+  /// Editor 没有删账本权限，所有删除/移除入口都收到这里。
+  Future<void> _openSharedMembersForLeave(LedgerDisplayItem ledger) async {
+    final row = await ref.read(repositoryProvider).getLedgerById(ledger.id);
+    final syncId = row?.syncId;
+    if (!mounted) return;
+    if (syncId == null || syncId.isEmpty) {
+      showBeeToast(
+          context, AppLocalizations.of(context).sharedRequiresCloudSync,
+          tone: BeeTone.warning);
+      return;
+    }
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => MemberListPage(
+        ledgerExternalId: syncId,
+        ledgerName: ledger.name,
+      ),
+    ));
+  }
+
+  /// 删除**纯本地**账本（没有云端副本）。
+  ///
+  /// 必须是纯本地操作：`deleteLedger(localOnly: true)` 不登记任何 delete
+  /// change。以前这里复用带 change 登记的 `deleteLedger`，共享账本的 Editor
+  /// 点一下就会把 Owner 的云端交易删光（服务端不拦 transaction:delete）。
+  /// 现在菜单只对「没上过云」的账本展示这个入口，Editor 走「退出账本」。
   Future<void> _handleDeleteLocalLedgerOnly(
       BuildContext _, LedgerDisplayItem ledger) async {
     final l10n = AppLocalizations.of(context);
+
+    if (ledger.isShared && ledger.myRole != 'owner') {
+      await _openSharedMembersForLeave(ledger);
+      return;
+    }
 
     final repo = ref.read(repositoryProvider);
     final allLedgers = await repo.getAllLedgers();
@@ -431,9 +482,8 @@ mixin _LedgerActions on ConsumerState<LedgersPageNew> {
     final confirmed = await _confirmLedger(
       context,
       danger: true,
-      title: l10n.ledgersDeleteLocalTitle,
-      message: l10n
-          .ledgersDeleteLocalMessage(translateLedgerName(context, ledger.name)),
+      title: l10n.ledgersDeleteConfirm,
+      message: l10n.ledgersDeleteMessage,
     );
 
     if (confirmed != true || !mounted) return;
@@ -456,8 +506,9 @@ mixin _LedgerActions on ConsumerState<LedgersPageNew> {
       // 删账本前先收集其附件 fileName(删行后查不到)
       final attachmentFiles =
           await repo.getAttachmentFileNamesByLedger(ledger.id);
-      // 只删除本地账本，不删除云端备份
-      await repo.deleteLedger(ledger.id);
+      // 只删除本地账本，不删除云端备份。必须走 localOnly：不能登记任何
+      // delete change，否则会把云端数据一起删掉。
+      await repo.deleteLedger(ledger.id, localOnly: true);
       await _cleanupLedgerAttachmentFiles(attachmentFiles);
 
       if (!mounted) return;
@@ -468,22 +519,28 @@ mixin _LedgerActions on ConsumerState<LedgersPageNew> {
       ref.read(ledgerListRefreshProvider.notifier).state++;
       ref.read(statsRefreshProvider.notifier).state++;
 
-      showBeeToast(context, l10n.ledgersDeleteLocalSuccess,
-          tone: BeeTone.success);
+      showBeeToast(context, l10n.ledgersDeleted, tone: BeeTone.success);
     } catch (e) {
       if (!mounted) return;
       await _ledgerError(
         context,
-        title: l10n.commonFailed,
+        title: l10n.ledgersDeleteFailed,
         message: '$e',
       );
     }
   }
 
-  /// 删除本地账本
+  /// 删除本地账本（同时向云端推送删除）
   Future<void> _handleDeleteLocalLedger(
       BuildContext _, LedgerDisplayItem ledger) async {
     final l10n = AppLocalizations.of(context);
+
+    // 只有 Owner 能删账本。Editor 走这条路会推 N 条 transaction:delete，
+    // 服务端不拦 → 云端数据被删光。兜一层，不依赖菜单是否藏了入口。
+    if (ledger.isShared && ledger.myRole != 'owner') {
+      await _openSharedMembersForLeave(ledger);
+      return;
+    }
 
     final repo = ref.read(repositoryProvider);
     final allLedgers = await repo.getAllLedgers();
@@ -701,6 +758,14 @@ mixin _LedgerActions on ConsumerState<LedgersPageNew> {
         return id;
       });
 
+      // 定制：选了内置模板时，把该模板的全部分类复制成新账本的独立副本。
+      // 选「自定义（空白账本）」则不建任何分类。
+      final template = result.template;
+      if (template != null) {
+        await applyPresetLedgerTemplate(repo, newLedgerId, template);
+        ref.invalidate(categoriesWithCountProvider);
+      }
+
       // 空账本场景(welcome 未勾默认账本 / 老用户导入配置不含账本)进入此页
       // 创建第一个账本时,currentLedgerIdProvider 还指向默认值 1(无效),
       // 必须切到新账本 id 否则首页 header 胶囊继续显示「新建账本」、列表为
@@ -731,21 +796,25 @@ mixin _LedgerActions on ConsumerState<LedgersPageNew> {
     }
   }
 
-  Future<({String name, String currency, int monthStartDay})?>
+  Future<({String name, String currency, int monthStartDay,
+      LedgerTemplate? template})?>
       _showLedgerEditorDialog(BuildContext _,
           {String? title,
           String? initialName,
           String? initialCurrency,
           int? initialMonthStartDay}) {
     FocusManager.instance.primaryFocus?.unfocus();
-    return showDialog<({String name, String currency, int monthStartDay})>(
+    final isCreate = title == AppLocalizations.of(context).ledgersNew;
+    return showDialog<({String name, String currency, int monthStartDay,
+        LedgerTemplate? template})>(
         context: context,
         barrierColor: Colors.black.withValues(alpha: .26),
         builder: (_) => _LedgerEditorDialog(
             title: title,
             name: initialName ?? '',
             currency: initialCurrency ?? 'CNY',
-            day: initialMonthStartDay ?? 1));
+            day: initialMonthStartDay ?? 1,
+            showTemplate: isCreate));
   }
 
   /// 显示冲突解决对话框
@@ -1008,10 +1077,12 @@ class _LedgerEditorDialog extends StatefulWidget {
       {this.title,
       required this.name,
       required this.currency,
-      required this.day});
+      required this.day,
+      this.showTemplate = false});
   final String? title;
   final String name, currency;
   final int day;
+  final bool showTemplate;
   @override
   State<_LedgerEditorDialog> createState() => _LedgerEditorDialogState();
 }
@@ -1020,6 +1091,15 @@ class _LedgerEditorDialogState extends State<_LedgerEditorDialog> {
   late final controller = TextEditingController(text: widget.name);
   late String currency = widget.currency;
   late int day = widget.day;
+  String _templateKey = 'custom';
+
+  LedgerTemplate? get _selectedTemplate {
+    for (final template in presetLedgerTemplates) {
+      if (template.key == _templateKey) return template;
+    }
+    return null;
+  }
+
   @override
   void dispose() {
     controller.dispose();
@@ -1029,34 +1109,61 @@ class _LedgerEditorDialogState extends State<_LedgerEditorDialog> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final form = BeeLedgerEditorForm(
+        nameController: controller,
+        nameLabel: l.ledgersName,
+        currencyLabel: l.ledgerBaseCurrencyLabel,
+        currency: displayCurrency(currency, context),
+        periodLabel: l.ledgersMonthStartDay,
+        period: day == 1
+            ? l.ledgersMonthStartDayNatural
+            : l.ledgersMonthStartDayValue(day),
+        onCurrency: () async {
+          final code = await showCurrencyPickerSheet(context,
+              selected: currency,
+              primaryColor: Theme.of(context).colorScheme.primary,
+              title: l.ledgersSelectCurrency);
+          if (mounted && code != null) setState(() => currency = code);
+        },
+        onPeriod: () async {
+          final selected = await showBeeSheet<int>(context,
+              title: l.ledgersMonthStartDay,
+              child: SingleChildScrollView(
+                  child: BeeMonthStartDayGrid(
+                      value: day,
+                      hint: l.ledgersMonthStartDayHint,
+                      onSelected: (day) => Navigator.pop(context, day))));
+          if (mounted && selected != null) setState(() => day = selected);
+        });
+
     return BeeDialog(
         title: Text(widget.title ?? l.ledgersEdit),
-        content: BeeLedgerEditorForm(
-            nameController: controller,
-            nameLabel: l.ledgersName,
-            currencyLabel: l.ledgerBaseCurrencyLabel,
-            currency: displayCurrency(currency, context),
-            periodLabel: l.ledgersMonthStartDay,
-            period: day == 1
-                ? l.ledgersMonthStartDayNatural
-                : l.ledgersMonthStartDayValue(day),
-            onCurrency: () async {
-              final code = await showCurrencyPickerSheet(context,
-                  selected: currency,
-                  primaryColor: Theme.of(context).colorScheme.primary,
-                  title: l.ledgersSelectCurrency);
-              if (mounted && code != null) setState(() => currency = code);
-            },
-            onPeriod: () async {
-              final selected = await showBeeSheet<int>(context,
-                  title: l.ledgersMonthStartDay,
-                  child: SingleChildScrollView(
-                      child: BeeMonthStartDayGrid(
-                          value: day,
-                          hint: l.ledgersMonthStartDayHint,
-                          onSelected: (day) => Navigator.pop(context, day))));
-              if (mounted && selected != null) setState(() => day = selected);
-            }),
+        content: widget.showTemplate
+            ? Column(mainAxisSize: MainAxisSize.min, children: [
+                DropdownButtonFormField<String>(
+                  value: _templateKey,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: '内置模板'),
+                  items: [
+                    const DropdownMenuItem<String>(
+                        value: 'custom', child: Text('自定义（空白账本）')),
+                    for (final template in presetLedgerTemplates)
+                      DropdownMenuItem<String>(
+                          value: template.key, child: Text(template.name)),
+                  ],
+                  onChanged: (value) {
+                    if (value == null) return;
+                    setState(() {
+                      _templateKey = value;
+                      final template = _selectedTemplate;
+                      if (template != null) controller.text = template.name;
+                    });
+                  },
+                ),
+                const SizedBox(height: 12),
+                form,
+              ])
+            : form,
         actions: [
           BeeButton(
               label: l.commonCancel,
@@ -1073,7 +1180,10 @@ class _LedgerEditorDialogState extends State<_LedgerEditorDialog> {
                       : () => Navigator.pop(context, (
                             name: value.text.trim(),
                             currency: currency,
-                            monthStartDay: day
+                            monthStartDay: day,
+                            template: widget.showTemplate
+                                ? _selectedTemplate
+                                : null
                           ))))
         ]);
   }

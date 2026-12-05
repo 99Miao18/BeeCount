@@ -4,12 +4,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_cloud_sync/flutter_cloud_sync.dart' hide SyncStatus;
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../providers.dart';
+import '../../../../cloud/cloud_version_policy.dart';
+import '../../../../widgets/cloud_version_notice_card.dart';
 import 'package:beecount_ui/beecount_ui.dart';
 import 'package:beecount_business_ui/cloud_shared.dart';
 import '../../../shared/scaffold/widgets/page_scaffold.dart';
 import 'cloud_shared_user.dart';
+import 'cloud_error_text.dart';
+import '../../../../providers/sync_providers.dart'
+    show beecountCloudProviderInstance;
 import '../../../../styles/tokens.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../cloud/sync/sync_engine.dart';
@@ -43,6 +49,7 @@ class _CloudSharedSyncControlsState
   bool _checking = false;
   bool _autoSyncing = false;
   bool _relogging = false;
+  bool _recheckingVersion = false;
   String? _checkError;
 
   @override
@@ -54,8 +61,55 @@ class _CloudSharedSyncControlsState
     // setState 缓存的死值——server 升级后用户在 app 内任何同步操作完都会刷新。
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
+      // 用户主动进入本页 = 明确意图：清掉静默恢复冷却，让卡在认证上的这次
+      // 进入能立刻重试一次登录，而不是被 30 秒冷场挡住。
+      ref.read(beecountCloudProviderInstance).valueOrNull?.warmUpAuth();
       unawaited(_onRefresh());
     });
+  }
+
+  Future<void> _recheckVersion() async {
+    if (!mounted || _recheckingVersion) return;
+    final l10n = AppLocalizations.of(context);
+    setState(() => _recheckingVersion = true);
+    try {
+      final result = await recheckCloudVersionCompatibility(ref);
+      if (!mounted) return;
+      if (result.isMatched) {
+        showBeeToast(
+          context,
+          l10n.cloudVersionRecheckMatched(result.serverVersion ?? ''),
+          tone: BeeTone.success,
+        );
+        unawaited(_onRefresh());
+      } else if (result.isUnknown) {
+        showBeeToast(
+          context,
+          l10n.cloudVersionRecheckFailed,
+          tone: BeeTone.warning,
+        );
+      } else {
+        showBeeToast(
+          context,
+          l10n.cloudVersionRecheckStillMismatch,
+          tone: BeeTone.warning,
+        );
+        if (!result.isBlocking) {
+          unawaited(_onRefresh());
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _recheckingVersion = false);
+    }
+  }
+
+  Future<void> _openUpgradeGuide(CloudVersionCompatibility compat) async {
+    final lang = Localizations.localeOf(context).languageCode;
+    final url = compat.upgradeTargetIsApp
+        ? kAppReleasesUrl
+        : (lang == 'zh' ? kCloudUpgradeGuideUrlZh : kCloudUpgradeGuideUrlEn);
+    final uri = Uri.parse(url);
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
   Future<void> _onRefresh() async {
@@ -66,7 +120,11 @@ class _CloudSharedSyncControlsState
     final ledgerId = ref.read(currentLedgerIdProvider);
     if (engine is! SyncEngine || ledgerId <= 0) return;
 
-    bool active() => mounted && ref.read(currentLedgerIdProvider) == ledgerId;
+    final auth = engine.provider.auth;
+    final viewer = auth is BeeCountCloudAuthService ? auth.currentUserId : null;
+    bool active() => mounted && ref.read(currentLedgerIdProvider) == ledgerId &&
+        identical(ref.read(syncServiceProvider), engine) &&
+        (auth is! BeeCountCloudAuthService || auth.currentUserId == viewer);
     setState(() {
       _checking = true;
       _checkError = null;
@@ -140,7 +198,7 @@ class _CloudSharedSyncControlsState
           _checking = false;
           _autoSyncing = false;
         });
-        if (ref.read(currentLedgerIdProvider) != ledgerId) {
+        if (!active()) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) _onRefresh();
           });
@@ -153,7 +211,7 @@ class _CloudSharedSyncControlsState
   Widget build(BuildContext context) {
     final ledgerId = ref.watch(currentLedgerIdProvider);
     final l10n = AppLocalizations.of(context);
-    ref.listen<int>(currentLedgerIdProvider, (_, __) {
+    void resetReport() {
       setState(() {
         _latestReport = null;
         _checkError = null;
@@ -161,6 +219,14 @@ class _CloudSharedSyncControlsState
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _onRefresh();
       });
+    }
+    ref.listen<int>(currentLedgerIdProvider, (_, __) => resetReport());
+    ref.listen(syncServiceProvider, (previous, next) {
+      if (!identical(previous, next)) resetReport();
+    });
+    ref.listen(cloudSharedUserProvider, (previous, next) {
+      if (previous?.hasValue == true && next.hasValue &&
+          previous?.valueOrNull?.id != next.valueOrNull?.id) resetReport();
     });
     return V4PageScaffold(
         body: Column(children: [
@@ -184,11 +250,16 @@ class _CloudSharedSyncControlsState
             : ref.watch(cloudSharedUserProvider).when(
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (error, _) => BeeEmptyState(
-                    title: '${l10n.commonError}: $error',
+                    title: cloudErrorText(error),
                     action: BeeButton(
                         label: l10n.v4RecordingRetry,
-                        onPressed: () =>
-                            ref.invalidate(cloudSharedUserProvider))),
+                        onPressed: () {
+                          ref
+                              .read(beecountCloudProviderInstance)
+                              .valueOrNull
+                              ?.warmUpAuth();
+                          ref.invalidate(cloudSharedUserProvider);
+                        })),
                 data: (user) => RefreshIndicator(
                     onRefresh: _onRefresh,
                     child: ListView(
@@ -198,6 +269,27 @@ class _CloudSharedSyncControlsState
                           _buildAccountSection(context, user),
                           const SizedBox(height: 12),
                           const _TwoFactorStatusRow(),
+                          Consumer(builder: (context, r, _) {
+                            final compat = r
+                                .watch(cloudVersionCompatibilityProvider)
+                                .valueOrNull;
+                            if (compat == null || !compat.needsNotice) {
+                              return const SizedBox.shrink();
+                            }
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 12),
+                              child: CloudVersionNoticeCard(
+                                compatibility: compat,
+                                primaryLabel: l10n.cloudVersionRecheckAction,
+                                primaryBusy: _recheckingVersion,
+                                onPrimary: _recheckVersion,
+                                secondaryLabel: compat.upgradeTargetIsCloud
+                                    ? l10n.cloudVersionUpgradeGuideAction
+                                    : l10n.cloudVersionGoUpdateAction,
+                                onSecondary: () => _openUpgradeGuide(compat),
+                              ),
+                            );
+                          }),
                           const SizedBox(height: 12),
                           BeeCloudSharedCard(
                               child: _buildHealthSection(context)),
@@ -208,13 +300,27 @@ class _CloudSharedSyncControlsState
                             final v = r
                                 .watch(beecountCloudServerVersionProvider)
                                 .valueOrNull;
+                            final appVer =
+                                r.watch(currentAppVersionProvider).valueOrNull;
+                            final compat = r
+                                .watch(cloudVersionCompatibilityProvider)
+                                .valueOrNull;
                             if (v == null || v.isEmpty) {
                               return const SizedBox.shrink();
                             }
+                            final cleanApp =
+                                CloudSemVer.tryParse(appVer)?.normalized ??
+                                    appVer;
+                            final base = cleanApp != null && cleanApp.isNotEmpty
+                                ? 'App v$cleanApp · Cloud v$v'
+                                : 'BeeCount Cloud v$v';
+                            final text = (compat?.isMatched ?? false)
+                                ? '$base · ${l10n.cloudVersionMatchedShort}'
+                                : base;
                             return Padding(
                                 padding:
                                     const EdgeInsets.symmetric(vertical: 18),
-                                child: Text('BeeCount Cloud v$v',
+                                child: Text(text,
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
                                         fontSize: 11,
@@ -410,6 +516,7 @@ class _CloudSharedSyncControlsState
             l10n.syncHealthCheckFailed(_checkError ?? effective.error ?? ''),
             style: const TextStyle(color: Colors.red, fontSize: 12),
           ),
+          if (effective.recentConflicts > 0) _recentConflictHint(context, effective.recentConflicts),
           const SizedBox(height: 12),
           BeeButton(
               label: l10n.v4RecordingRetry,
@@ -459,9 +566,16 @@ class _CloudSharedSyncControlsState
         _pairRow(context, l10n.syncHealthRowTag, effective.tags),
         const SizedBox(height: 8),
         _unpushedRow(context, effective.unpushedChanges),
+        if (effective.recentConflicts > 0) _recentConflictHint(context, effective.recentConflicts),
       ],
     );
   }
+
+  Widget _recentConflictHint(BuildContext context, int count) => Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text(AppLocalizations.of(context).syncHealthRecentConflicts(count),
+            style: TextStyle(fontSize: 12, color: BeeTokens.textSecondary(context))),
+      );
 
   Widget _groupHeader(BuildContext context, String text) {
     return Padding(

@@ -13,6 +13,7 @@ import 'package:beecount_ui/beecount_ui.dart';
 import 'package:beecount_business_ui/cloud_shared.dart';
 import '../../../shared/scaffold/widgets/page_scaffold.dart';
 import '../../../../utils/format_money.dart';
+import 'cloud_error_text.dart';
 
 class CloudSharedStatsControls extends ConsumerStatefulWidget {
   const CloudSharedStatsControls({
@@ -51,10 +52,7 @@ class _CloudSharedStatsControlsState
               BeeIconButton(
                 label: l10n.v4RecordingRetry,
                 icon: const BeeLineIcon('RefreshCw', size: 21),
-                onPressed: () => ref.invalidate(memberStatsProvider(
-                  MemberStatsKey(
-                      ledgerId: widget.ledgerExternalId, scope: _scope),
-                )),
+                onPressed: _retry,
               ),
             ],
           ),
@@ -74,19 +72,24 @@ class _CloudSharedStatsControlsState
             child: statsAsync.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (e, _) => BeeEmptyState(
-                  title: '${l10n.commonError}: $e',
+                  title: cloudErrorText(e),
                   action: BeeButton(
-                      label: l10n.v4RecordingRetry,
-                      onPressed: () => ref.invalidate(memberStatsProvider(
-                          MemberStatsKey(
-                              ledgerId: widget.ledgerExternalId,
-                              scope: _scope))))),
+                      label: l10n.v4RecordingRetry, onPressed: _retry)),
               data: (stats) => _buildBody(context, stats, l10n),
             ),
           ),
         ],
       ),
     );
+  }
+
+  /// 用户主动重试 → 明确意图，先豁免静默恢复冷却再重拉。
+  /// 否则点「重试」只会把同一条错误文案再看一遍。
+  void _retry() {
+    ref.read(beecountCloudProviderInstance).valueOrNull?.warmUpAuth();
+    ref.invalidate(memberStatsProvider(
+      MemberStatsKey(ledgerId: widget.ledgerExternalId, scope: _scope),
+    ));
   }
 
   Widget _buildBody(

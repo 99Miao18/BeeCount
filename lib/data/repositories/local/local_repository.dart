@@ -1,15 +1,19 @@
 import 'package:flutter_cloud_sync/flutter_cloud_sync.dart' show CloudServiceStore;
 import 'package:drift/drift.dart' as d;
 import 'package:uuid/uuid.dart';
+import 'package:flutter/foundation.dart' show listEquals;
+import 'dart:convert';
 
 import '../../db.dart';
 import '../../../cloud/sync/change_tracker.dart';
+import '../../../cloud/sync/transaction_sync_payload.dart' show readTransactionSyncTags;
 import '../../../services/currency/rate_math.dart';
 import '../../../utils/shared_ledger_picker_filter.dart';
 import '../../../utils/app_localizations_resolver.dart';
 import '../../../services/system/logger_service.dart';
 import '../../../models/note_history.dart';
 import '../../../models/home_transaction_preview.dart';
+import '../../../models/trash_item.dart';
 import '../base_repository.dart';
 import '../account_repository.dart' show AccountBalanceUpdateResult;
 import '../budget_repository.dart';
@@ -127,38 +131,70 @@ class LocalRepository extends BaseRepository {
       );
 
   @override
-  Future<int> createLedger({required String name, String currency = 'CNY'}) =>
-      _ledgerRepo.createLedger(name: name, currency: currency);
+  Future<int> createLedger({
+    required String name,
+    String currency = 'CNY',
+    String? syncId,
+  }) =>
+      _ledgerRepo.createLedger(
+        name: name,
+        currency: currency,
+        syncId: syncId,
+      );
 
   @override
   Future<void> updateLedgerName({required int id, required String name}) =>
-      _ledgerRepo.updateLedgerName(id: id, name: name);
+      updateLedger(id: id, name: name);
 
   @override
   Future<void> updateLedger(
       {required int id,
       String? name,
       String? currency,
-      int? monthStartDay}) async {
-    await _ledgerRepo.updateLedger(
-        id: id, name: name, currency: currency, monthStartDay: monthStartDay);
-    if (changeTracker != null) {
-      final row = await (db.select(db.ledgers)..where((l) => l.id.equals(id)))
-          .getSingleOrNull();
-      if (row != null && row.syncId != null && row.syncId!.isNotEmpty) {
-        await changeTracker!.recordLedgerChange(
-          entityType: 'ledger',
-          entityId: id,
-          entitySyncId: row.syncId!,
-          ledgerId: id,
-          action: 'update',
-        );
-      }
-    }
-  }
+      int? monthStartDay}) =>
+      db.transaction(() async {
+        final row = await getLedgerById(id);
+        if (row == null) return;
+        final day = monthStartDay?.clamp(1, 28);
+        final patch = {
+          if (name != null && name != row.name) 'ledgerName': name,
+          if (currency != null && currency != row.currency) 'currency': currency,
+          if (day != null && day != row.monthStartDay) 'monthStartDay': day,
+        };
+        if (patch.isEmpty) return;
+        await _ledgerRepo.updateLedger(
+            id: id, name: name, currency: currency, monthStartDay: day);
+        if (row.syncId?.isNotEmpty == true) {
+          await changeTracker?.recordLedgerChange(
+            entityType: 'ledger',
+            entityId: id,
+            entitySyncId: row.syncId!,
+            ledgerId: id,
+            action: 'update',
+            payloadJson: jsonEncode(patch),
+          );
+        }
+      });
 
   @override
-  Future<void> deleteLedger(int id) async {
+  Future<int> updateLedgerAndRecalculateAmounts({
+    required int id,
+    required String currency,
+    String? name,
+    int? monthStartDay,
+  }) =>
+      db.transaction(() async {
+        await updateLedger(
+            id: id, name: name, currency: currency, monthStartDay: monthStartDay);
+        return _recalcNativeAmountsInner(id, currency, onlyUnconverted: false);
+      });
+
+  @override
+  Future<void> deleteLedger(int id, {bool localOnly = false}) async {
+    if (localOnly) {
+      await _deleteLedgerLocalOnly(id);
+      return;
+    }
     if (changeTracker == null) {
       await _ledgerRepo.deleteLedger(id);
       return;
@@ -233,6 +269,42 @@ class LocalRepository extends BaseRepository {
           'deleteLedger($id) 已登记 ${txs.length} 条 transaction:delete + '
               '${budgets.length} 条 budget:delete + 1 条 ledger_snapshot:delete '
               '(ledgerSyncId=$ledgerSyncId)');
+    });
+  }
+
+  /// 纯本地删除：只清本地行，**绝不登记任何云端 delete change**。
+  ///
+  /// 「仅删除本地账本（保留云端备份）」必须走这里。修复前它复用 [deleteLedger]，
+  /// 会把 N 条 `transaction:delete` 登记进 outbox 推给服务端；服务端 push 路径
+  /// 只挡 `ledger` / `ledger_snapshot`，不挡 `transaction`，所以 Editor 角色的
+  /// 用户点一下就把 Owner 的云端交易真删光了，只剩一个空账本壳和永远推不上去的
+  /// `ledger_snapshot:delete`（`ledger_owner_required`）。
+  ///
+  /// 该账本下未结算的 local_changes 一并清掉：账本行都没了，这些 change 永远
+  /// 不会被调度（sync 按本地账本列表遍历），留着只会让「N 条未确认」永远不归零。
+  Future<void> _deleteLedgerLocalOnly(int id) async {
+    await db.transaction(() async {
+      final ledgerRow = await (db.select(db.ledgers)
+            ..where((l) => l.id.equals(id)))
+          .getSingleOrNull();
+      final ledgerSyncId = ledgerRow?.syncId;
+
+      final stranded = await (db.select(db.localChanges)
+            ..where((c) => c.ledgerId.equals(id)))
+          .get();
+      if (stranded.isNotEmpty) {
+        await (db.delete(db.localChanges)..where((c) => c.ledgerId.equals(id)))
+            .go();
+      }
+      // 子仓库 deleteLedger 只 cascade transactions + recurringTransactions，
+      // budgets 留着会成 ledgerId 悬空的孤儿行。
+      await (db.delete(db.budgets)..where((b) => b.ledgerId.equals(id))).go();
+      await _ledgerRepo.deleteLedger(id);
+
+      logger.info(
+          'LocalRepository',
+          'deleteLedger(localOnly) id=$id syncId=$ledgerSyncId 只清本地，'
+          '未上云的 ${stranded.length} 条 change 一并丢弃，云端未做任何改动');
     });
   }
 
@@ -386,38 +458,40 @@ class LocalRepository extends BaseRepository {
       currencyCode: currencyCode,
       nativeAmount: nativeAmount,
     );
-    final id = await _transactionRepo.addTransaction(
-      ledgerId: ledgerId,
-      type: type,
-      amount: amount,
-      categoryId: categoryId,
-      accountId: accountId,
-      toAccountId: toAccountId,
-      happenedAt: happenedAt,
-      note: note,
-      syncId: syncId,
-      categorySyncIdOverride: categorySyncIdOverride,
-      accountSyncIdOverride: accountSyncIdOverride,
-      toAccountSyncIdOverride: toAccountSyncIdOverride,
-      excludeFromStats: excludeFromStats,
-      excludeFromBudget: excludeFromBudget,
-      recurringId: recurringId,
-      currencyCode: cc,
-      nativeAmount: na,
-    );
-    if (changeTracker != null) {
-      final tx = await _transactionRepo.getTransactionById(id);
-      if (tx != null) {
-        await changeTracker!.recordLedgerChange(
-          entityType: 'transaction',
-          entityId: id,
-          entitySyncId: tx.syncId!,
-          ledgerId: ledgerId,
-          action: 'create',
-        );
+    return db.transaction(() async {
+      final id = await _transactionRepo.addTransaction(
+        ledgerId: ledgerId,
+        type: type,
+        amount: amount,
+        categoryId: categoryId,
+        accountId: accountId,
+        toAccountId: toAccountId,
+        happenedAt: happenedAt,
+        note: note,
+        syncId: syncId,
+        categorySyncIdOverride: categorySyncIdOverride,
+        accountSyncIdOverride: accountSyncIdOverride,
+        toAccountSyncIdOverride: toAccountSyncIdOverride,
+        excludeFromStats: excludeFromStats,
+        excludeFromBudget: excludeFromBudget,
+        recurringId: recurringId,
+        currencyCode: cc,
+        nativeAmount: na,
+      );
+      if (changeTracker != null) {
+        final tx = await _transactionRepo.getTransactionById(id);
+        if (tx != null) {
+          await changeTracker!.recordLedgerChange(
+            entityType: 'transaction',
+            entityId: id,
+            entitySyncId: tx.syncId!,
+            ledgerId: ledgerId,
+            action: 'create',
+          );
+        }
       }
-    }
-    return id;
+      return id;
+    });
   }
 
   @override
@@ -479,98 +553,78 @@ class LocalRepository extends BaseRepository {
     String? currencyCode,
     double? nativeAmount,
   }) async {
-    final old = await _transactionRepo.getTransactionById(id);
-    // v30 联动兜底(与 Cloud merge/mutator 的 L14 同规则):调用方不传两字段时——
-    //   a) 账户变了(如转账换账户对,transfer_form 不传币种)→ 币种应跟随新
-    //      账户,按新币种重新解析+折算(审查发现:原只联动 amount,换账户后
-    //      currencyCode 残留旧币种);
-    //   b) 仅 amount 变了 → 按该笔隐含汇率联动缩放;amount 未变 → 不动。
-    var effCurrency = currencyCode;
-    var effNative = nativeAmount;
-    if (currencyCode == null && nativeAmount == null && old != null) {
-      final int? newAccountId = accountId is d.Value<int?>
-          ? accountId.value
-          : (accountId is int ? accountId : old.accountId);
-      final accountChanged = (accountId is d.Value<int?> || accountId is int) &&
-          newAccountId != old.accountId;
-      if (accountChanged) {
-        final (cc, na) = await _resolveTxCurrency(
-          ledgerId: old.ledgerId,
-          accountId: newAccountId,
-          amount: amount,
-        );
-        effCurrency = cc;
-        effNative = na;
-      } else if (old.nativeAmount != null && old.amount != amount) {
-        final oldNative = old.nativeAmount!;
-        if (old.amount == 0 || oldNative == old.amount) {
-          effNative = amount; // 同币种/未折算(隐含汇率 1)→ 跟随
-        } else {
-          effNative = oldNative / old.amount * amount; // 外币按隐含汇率缩放
+    return db.transaction(() async {
+      final old = await _transactionRepo.getTransactionById(id);
+      // v30 联动兜底(与 Cloud merge/mutator 的 L14 同规则):调用方不传两字段时——
+      //   a) 账户变了(如转账换账户对,transfer_form 不传币种)→ 币种应跟随新
+      //      账户,按新币种重新解析+折算(审查发现:原只联动 amount,换账户后
+      //      currencyCode 残留旧币种);
+      //   b) 仅 amount 变了 → 按该笔隐含汇率联动缩放;amount 未变 → 不动。
+      var effCurrency = currencyCode;
+      var effNative = nativeAmount;
+      if (currencyCode == null && nativeAmount == null && old != null) {
+        final int? newAccountId = accountId is d.Value<int?>
+            ? accountId.value
+            : (accountId is int ? accountId : old.accountId);
+        final accountChanged = (accountId is d.Value<int?> || accountId is int) &&
+            newAccountId != old.accountId;
+        if (accountChanged) {
+          final (cc, na) = await _resolveTxCurrency(
+            ledgerId: old.ledgerId,
+            accountId: newAccountId,
+            amount: amount,
+          );
+          effCurrency = cc;
+          effNative = na;
+        } else if (old.nativeAmount != null && old.amount != amount) {
+          final oldNative = old.nativeAmount!;
+          if (old.amount == 0 || oldNative == old.amount) {
+            effNative = amount; // 同币种/未折算(隐含汇率 1)→ 跟随
+          } else {
+            effNative = oldNative / old.amount * amount; // 外币按隐含汇率缩放
+          }
         }
       }
-    }
-    if (changeTracker != null) {
-      if (old?.syncId != null) {
-        await _transactionRepo.updateTransaction(
-          id: id,
-          type: type,
-          amount: amount,
-          categoryId: categoryId,
-          note: note,
-          happenedAt: happenedAt,
-          accountId: accountId,
-          categorySyncIdOverride: categorySyncIdOverride,
-          accountSyncIdOverride: accountSyncIdOverride,
-          toAccountSyncIdOverride: toAccountSyncIdOverride,
-          excludeFromStats: excludeFromStats,
-          excludeFromBudget: excludeFromBudget,
-          currencyCode: effCurrency,
-          nativeAmount: effNative,
-        );
-        await changeTracker!.recordLedgerChange(
-          entityType: 'transaction',
-          entityId: id,
-          entitySyncId: old!.syncId!,
-          ledgerId: old.ledgerId,
-          action: 'update',
-        );
-        return;
+      await _transactionRepo.updateTransaction(
+        id: id,
+        type: type,
+        amount: amount,
+        categoryId: categoryId,
+        note: note,
+        happenedAt: happenedAt,
+        accountId: accountId,
+        categorySyncIdOverride: categorySyncIdOverride,
+        accountSyncIdOverride: accountSyncIdOverride,
+        toAccountSyncIdOverride: toAccountSyncIdOverride,
+        excludeFromStats: excludeFromStats,
+        excludeFromBudget: excludeFromBudget,
+        currencyCode: effCurrency,
+        nativeAmount: effNative,
+      );
+      if (changeTracker != null && old?.syncId != null) {
+        final updated = await _transactionRepo.getTransactionById(id);
+        if (updated != null) await changeTracker!.recordTransactionEdit(old!, updated);
       }
-    }
-    await _transactionRepo.updateTransaction(
-      id: id,
-      type: type,
-      amount: amount,
-      categoryId: categoryId,
-      note: note,
-      happenedAt: happenedAt,
-      accountId: accountId,
-      categorySyncIdOverride: categorySyncIdOverride,
-      accountSyncIdOverride: accountSyncIdOverride,
-      toAccountSyncIdOverride: toAccountSyncIdOverride,
-      excludeFromStats: excludeFromStats,
-      excludeFromBudget: excludeFromBudget,
-      currencyCode: effCurrency,
-      nativeAmount: effNative,
-    );
+    });
   }
 
   @override
   Future<void> deleteTransaction(int id) async {
-    if (changeTracker != null) {
-      final tx = await _transactionRepo.getTransactionById(id);
-      if (tx?.syncId != null) {
-        await changeTracker!.recordLedgerChange(
-          entityType: 'transaction',
-          entityId: id,
-          entitySyncId: tx!.syncId!,
-          ledgerId: tx.ledgerId,
-          action: 'delete',
-        );
+    return db.transaction(() async {
+      if (changeTracker != null) {
+        final tx = await _transactionRepo.getTransactionById(id);
+        if (tx?.syncId != null) {
+          await changeTracker!.recordLedgerChange(
+            entityType: 'transaction',
+            entityId: id,
+            entitySyncId: tx!.syncId!,
+            ledgerId: tx.ledgerId,
+            action: 'delete',
+          );
+        }
       }
-    }
-    await _transactionRepo.deleteTransaction(id);
+      await _transactionRepo.deleteTransaction(id);
+    });
   }
 
   @override
@@ -1351,6 +1405,7 @@ class LocalRepository extends BaseRepository {
     int level = 1,
     int? parentId,
     String? syncId,
+    int? ledgerId,
   }) async {
     final id = await _categoryRepo.createCategory(
       name: name,
@@ -1360,6 +1415,7 @@ class LocalRepository extends BaseRepository {
       level: level,
       parentId: parentId,
       syncId: syncId,
+      ledgerId: ledgerId,
     );
     if (changeTracker != null) {
       final cat = await _categoryRepo.getCategoryById(id);
@@ -1383,6 +1439,7 @@ class LocalRepository extends BaseRepository {
     String? icon,
     int? sortOrder,
     String? syncId,
+    int? ledgerId,
   }) async {
     final id = await _categoryRepo.createSubCategory(
       parentId: parentId,
@@ -1391,6 +1448,7 @@ class LocalRepository extends BaseRepository {
       icon: icon,
       sortOrder: sortOrder,
       syncId: syncId,
+      ledgerId: ledgerId,
     );
     if (changeTracker != null) {
       final cat = await _categoryRepo.getCategoryById(id);
@@ -1436,31 +1494,48 @@ class LocalRepository extends BaseRepository {
     required String kind,
     String? icon,
     int? sortOrder,
+    int? ledgerId,
   }) =>
       _categoryRepo.upsertCategory(
-          name: name, kind: kind, icon: icon, sortOrder: sortOrder);
+          name: name,
+          kind: kind,
+          icon: icon,
+          sortOrder: sortOrder,
+          ledgerId: ledgerId);
+
+  @override
+  Future<void> inheritCategoriesForLedger(
+          int targetLedgerId, List<int> sourceCategoryIds) =>
+      _categoryRepo.inheritCategoriesForLedger(
+          targetLedgerId, sourceCategoryIds);
 
   @override
   Future<Category?> getCategoryById(int categoryId) =>
       _categoryRepo.getCategoryById(categoryId);
 
   @override
-  Future<List<Category>> getTopLevelCategories(String kind) =>
-      _categoryRepo.getTopLevelCategories(kind);
+  Future<List<Category>> getTopLevelCategories(String kind, {int? ledgerId}) =>
+      _categoryRepo.getTopLevelCategories(kind, ledgerId: ledgerId);
 
   @override
   Future<List<Category>> getSubCategories(int parentId) =>
       _categoryRepo.getSubCategories(parentId);
 
   @override
-  Future<List<Category>> getUsableCategories(String kind) =>
-      _categoryRepo.getUsableCategories(kind);
+  Future<List<Category>> getUsableCategories(String kind, {int? ledgerId}) =>
+      _categoryRepo.getUsableCategories(kind, ledgerId: ledgerId);
 
   @override
   Future<bool> isCategoryNameDuplicate(
-          {required String name, required String kind, int? excludeId}) =>
+          {required String name,
+          required String kind,
+          int? excludeId,
+          int? ledgerId}) =>
       _categoryRepo.isCategoryNameDuplicate(
-          name: name, kind: kind, excludeId: excludeId);
+          name: name,
+          kind: kind,
+          excludeId: excludeId,
+          ledgerId: ledgerId);
 
   @override
   Future<bool> hasSubCategories(int categoryId) =>
@@ -1613,8 +1688,34 @@ class LocalRepository extends BaseRepository {
 
   @override
   Future<void> updateCategorySortOrders(
-          List<({int id, int sortOrder})> updates) =>
-      _categoryRepo.updateCategorySortOrders(updates);
+      List<({int id, int sortOrder})> updates) async {
+    if (updates.isEmpty) return;
+    final tracker = changeTracker;
+    if (tracker == null) return _categoryRepo.updateCategorySortOrders(updates);
+
+    final orders = {for (final update in updates) update.id: update.sortOrder};
+    await db.transaction(() async {
+      final categories = await (db.select(db.categories)
+            ..where((row) => row.id.isIn(orders.keys)))
+          .get();
+      for (final category in categories) {
+        final order = orders[category.id]!;
+        if (category.sortOrder == order) continue;
+        final syncId =
+            (category.syncId ?? '').isEmpty ? _uuid.v4() : category.syncId!;
+        await (db.update(db.categories)
+              ..where((row) => row.id.equals(category.id)))
+            .write(CategoriesCompanion(
+                sortOrder: d.Value(order), syncId: d.Value(syncId)));
+        await tracker.recordUserGlobalChange(
+          entityType: 'category',
+          entityId: category.id,
+          entitySyncId: syncId,
+          action: 'update',
+        );
+      }
+    });
+  }
 
   @override
   Future<String> getCategoryFullName(int categoryId) =>
@@ -1981,6 +2082,7 @@ class LocalRepository extends BaseRepository {
       final transactionType = difference > 0 ? 'income' : 'expense';
       final categoryId = await _ensureBalanceSettlementCategory(
         transactionType,
+        ledgerId,
       );
       final transactionId = await addTransaction(
         ledgerId: ledgerId,
@@ -2011,17 +2113,19 @@ class LocalRepository extends BaseRepository {
     );
   }
 
-  Future<int> _ensureBalanceSettlementCategory(String kind) async {
+  Future<int> _ensureBalanceSettlementCategory(String kind, int ledgerId) async {
     final existing = (await getAllCategories()).where(
       (category) =>
           category.name == _balanceSettlementCategoryName &&
-          category.kind == kind,
+          category.kind == kind &&
+          category.ledgerId == ledgerId,
     );
     final category = existing.isEmpty ? null : existing.first;
     if (category != null) return category.id;
     return createCategory(
       name: _balanceSettlementCategoryName,
       kind: kind,
+      ledgerId: ledgerId,
     );
   }
 
@@ -2275,8 +2379,28 @@ class LocalRepository extends BaseRepository {
           _accountRepo.getAssetCompositionByTypeAndCurrency();
 
   @override
-  Future<void> updateAccountValuation(int accountId, double newValue) =>
-      _accountRepo.updateAccountValuation(accountId, newValue);
+  Future<void> updateAccountValuation(int accountId, double newValue) async {
+    final tracker = changeTracker;
+    if (tracker == null)
+      return _accountRepo.updateAccountValuation(accountId, newValue);
+    await db.transaction(() async {
+      final account = await _accountRepo.getAccount(accountId);
+      if (account == null) return;
+      await _accountRepo.updateAccountValuation(accountId, newValue);
+      var syncId = account.syncId;
+      if (syncId == null || syncId.isEmpty) {
+        syncId = _uuid.v4();
+        await (db.update(db.accounts)..where((row) => row.id.equals(accountId)))
+            .write(AccountsCompanion(syncId: d.Value(syncId)));
+      }
+      await tracker.recordUserGlobalChange(
+        entityType: 'account',
+        entityId: accountId,
+        entitySyncId: syncId,
+        action: 'update',
+      );
+    });
+  }
 
   @override
   Future<SharedLedgerAccount?> getSharedAccountBySyncId(String syncId) =>
@@ -2358,6 +2482,34 @@ class LocalRepository extends BaseRepository {
       _statisticsRepo.totalsByYearSeries(
         ledgerId: ledgerId,
         type: type,
+      );
+
+  @override
+  Future<List<({DateTime month, double total})>> totalsByMonthInRange({
+    required int ledgerId,
+    required String type,
+    required DateTime start,
+    required DateTime end,
+  }) =>
+      _statisticsRepo.totalsByMonthInRange(
+        ledgerId: ledgerId,
+        type: type,
+        start: start,
+        end: end,
+      );
+
+  @override
+  Future<List<({int year, double total})>> totalsByYearInRange({
+    required int ledgerId,
+    required String type,
+    required DateTime start,
+    required DateTime end,
+  }) =>
+      _statisticsRepo.totalsByYearInRange(
+        ledgerId: ledgerId,
+        type: type,
+        start: start,
+        end: end,
       );
 
   @override
@@ -2758,40 +2910,104 @@ class LocalRepository extends BaseRepository {
     });
   }
 
-  @override
-  Future<void> addTagToTransaction({
-    required int transactionId,
-    required int tagId,
-  }) =>
-      _tagRepo.addTagToTransaction(transactionId: transactionId, tagId: tagId);
+  /// Persist only the tag relationship. A later edit to an unrelated field on
+  /// another device must survive an offline tag change.
+  Future<void> _editTransactionTags(int transactionId,
+      Future<void> Function(Transaction tx, String? ledgerSyncId) edit) {
+    return db.transaction(() async {
+      var tx = await _transactionRepo.getTransactionById(transactionId);
+      if (tx == null) return;
+      final ledgerSyncId = (await getLedgerById(tx.ledgerId))?.syncId;
+      final tracker = changeTracker;
+      if (tracker == null) return edit(tx, ledgerSyncId);
+      if ((tx.syncId ?? '').isEmpty) {
+        final id = _uuid.v4();
+        await (db.update(db.transactions)
+              ..where((row) => row.id.equals(transactionId)))
+            .write(TransactionsCompanion(syncId: d.Value(id)));
+        tx = tx.copyWith(syncId: d.Value(id));
+      }
+      final before = await readTransactionSyncTags(db, tx, ledgerSyncId);
+      await edit(tx, ledgerSyncId);
+      final after = await readTransactionSyncTags(db, tx, ledgerSyncId);
+      if (listEquals(before.names, after.names) &&
+          listEquals(before.ids, after.ids)) return;
+      await tracker.recordLedgerChange(
+        entityType: 'transaction',
+        entityId: tx.id,
+        entitySyncId: tx.syncId!,
+        ledgerId: tx.ledgerId,
+        action: 'update',
+        payloadJson:
+            jsonEncode({'tags': after.names.join(','), 'tagIds': after.ids}),
+      );
+    });
+  }
 
   @override
-  Future<void> addTagsToTransaction({
-    required int transactionId,
-    required List<int> tagIds,
-  }) =>
-      _tagRepo.addTagsToTransaction(
-          transactionId: transactionId, tagIds: tagIds);
+  Future<void> addTagToTransaction(
+          {required int transactionId, required int tagId}) =>
+      _editTransactionTags(
+          transactionId,
+          (_, __) => _tagRepo.addTagToTransaction(
+              transactionId: transactionId, tagId: tagId));
 
   @override
-  Future<void> removeTagFromTransaction({
-    required int transactionId,
-    required int tagId,
-  }) =>
-      _tagRepo.removeTagFromTransaction(
-          transactionId: transactionId, tagId: tagId);
+  Future<void> addTagsToTransaction(
+          {required int transactionId, required List<int> tagIds}) =>
+      _editTransactionTags(
+          transactionId,
+          (_, __) => _tagRepo.addTagsToTransaction(
+              transactionId: transactionId, tagIds: tagIds));
+
+  @override
+  Future<void> removeTagFromTransaction(
+          {required int transactionId, required int tagId}) =>
+      _editTransactionTags(
+          transactionId,
+          (_, __) => _tagRepo.removeTagFromTransaction(
+              transactionId: transactionId, tagId: tagId));
 
   @override
   Future<void> removeAllTagsFromTransaction(int transactionId) =>
-      _tagRepo.removeAllTagsFromTransaction(transactionId);
+      updateTransactionTags(transactionId: transactionId, tagIds: const []);
 
   @override
-  Future<void> updateTransactionTags({
-    required int transactionId,
-    required List<int> tagIds,
-  }) =>
-      _tagRepo.updateTransactionTags(
-          transactionId: transactionId, tagIds: tagIds);
+  Future<void> updateTransactionTags(
+          {required int transactionId, required List<int> tagIds}) =>
+      _editTransactionTags(transactionId, (tx, ledgerSyncId) async {
+        await _tagRepo.updateTransactionTags(
+            transactionId: transactionId,
+            tagIds: tagIds.where((id) => id >= 0).toList());
+        final requested = tagIds.where((id) => id < 0).toSet();
+        if (tx.syncId == null) {
+          if (requested.isNotEmpty)
+            throw StateError(
+                'Shared tags require a synchronized transaction identity');
+          return;
+        }
+        await (db.delete(db.transactionTagOverrides)
+              ..where((row) => row.transactionSyncId.equals(tx.syncId!)))
+            .go();
+        if (requested.isEmpty) return;
+        final shared = await (db.select(db.sharedLedgerTags)
+              ..where((row) => row.ledgerSyncId.equals(ledgerSyncId ?? '')))
+            .get();
+        final selected = shared
+            .where(
+                (tag) => requested.contains(syntheticIdForSyncId(tag.syncId)))
+            .toList();
+        if (selected.length != requested.length)
+          throw StateError('The selected shared tag is no longer available');
+        final now = DateTime.now().toUtc();
+        await db.batch((batch) => batch.insertAll(db.transactionTagOverrides, [
+              for (final tag in selected)
+                TransactionTagOverridesCompanion.insert(
+                    transactionSyncId: tx.syncId!,
+                    tagSyncId: tag.syncId,
+                    createdAt: now),
+            ]));
+      });
 
   @override
   Future<List<Tag>> getTagsForTransaction(int transactionId) =>
@@ -2838,6 +3054,20 @@ class LocalRepository extends BaseRepository {
   @override
   Stream<List<({Tag tag, int transactionCount})>> watchTagsWithStats() =>
       _tagRepo.watchTagsWithStats();
+
+  @override
+  Stream<
+      List<
+          ({
+            Tag tag,
+            int transactionCount,
+            double expense,
+            double income,
+            int foreignCount,
+            DateTime? firstAt,
+            DateTime? lastAt,
+          })>> watchProjectUsage(int ledgerId) =>
+      _tagRepo.watchProjectUsage(ledgerId);
 
   @override
   Stream<Tag?> watchTag(int tagId) => _tagRepo.watchTag(tagId);
@@ -3015,22 +3245,21 @@ class LocalRepository extends BaseRepository {
     String? cloudFileId,
     String? cloudSha256,
   }) async {
-    final id = await _attachmentRepo.createAttachment(
-      transactionId: transactionId,
-      fileName: fileName,
-      originalName: originalName,
-      fileSize: fileSize,
-      width: width,
-      height: height,
-      sortOrder: sortOrder,
-      cloudFileId: cloudFileId,
-      cloudSha256: cloudSha256,
-    );
-    // 附件本身不走 sync_change 表（server 通过 tx payload 里的 attachments
-    // 数组下发），但必须给父 tx 登记一条 update change，否则另一台设备永远
-    // 收不到"这条 tx 多了附件"的通知。
-    await _recordTransactionUpdateForAttachmentChange(transactionId);
-    return id;
+    return db.transaction(() async {
+      final id = await _attachmentRepo.createAttachment(
+        transactionId: transactionId,
+        fileName: fileName,
+        originalName: originalName,
+        fileSize: fileSize,
+        width: width,
+        height: height,
+        sortOrder: sortOrder,
+        cloudFileId: cloudFileId,
+        cloudSha256: cloudSha256,
+      );
+      await changeTracker?.recordTransactionAttachments(transactionId);
+      return id;
+    });
   }
 
   @override
@@ -3042,53 +3271,46 @@ class LocalRepository extends BaseRepository {
           int transactionId) =>
       _attachmentRepo.getAttachmentsByTransaction(transactionId);
 
-  @override
-  Future<void> deleteAttachment(int id) async {
-    // 在真正删除之前读出 transactionId，删除后登记父 tx update，让 B 端 pull
-    // 下去也能看到附件已被移除。
-    final row = await _attachmentRepo.getAttachmentById(id);
-    await _attachmentRepo.deleteAttachment(id);
-    if (row != null) {
-      await _recordTransactionUpdateForAttachmentChange(row.transactionId);
-    }
+  Future<void> _changeAttachments(
+      d.Expression<bool> affected, Future<void> Function() mutate) async {
+    final tracker = changeTracker;
+    if (tracker == null) return mutate();
+    final table = db.transactionAttachments;
+    await db.transaction(() async {
+      final parents = await (db.selectOnly(table, distinct: true)
+            ..addColumns([table.transactionId])
+            ..where(affected)).get();
+      await mutate();
+      for (final parent in parents) {
+        await tracker.recordTransactionAttachments(parent.read(table.transactionId)!);
+      }
+    });
   }
 
   @override
-  Future<void> deleteAttachmentsByTransaction(int transactionId) async {
-    await _attachmentRepo.deleteAttachmentsByTransaction(transactionId);
-    await _recordTransactionUpdateForAttachmentChange(transactionId);
-  }
+  Future<void> deleteAttachment(int id) => _changeAttachments(
+      db.transactionAttachments.id.equals(id), () => _attachmentRepo.deleteAttachment(id));
 
-  /// 附件增删触发父 tx 的 update change，让 push 侧重序列化 tx payload
-  /// （带上新 attachments 数组）推到 server，B 端 pull 后同步到视图。
-  Future<void> _recordTransactionUpdateForAttachmentChange(
-      int transactionId) async {
-    if (changeTracker == null) return;
-    final tx = await _transactionRepo.getTransactionById(transactionId);
-    if (tx == null || tx.syncId == null) return;
-    await changeTracker!.recordLedgerChange(
-      entityType: 'transaction',
-      entityId: transactionId,
-      entitySyncId: tx.syncId!,
-      ledgerId: tx.ledgerId,
-      action: 'update',
-    );
-  }
+  @override
+  Future<void> deleteAttachmentsByTransaction(int transactionId) => _changeAttachments(
+      db.transactionAttachments.transactionId.equals(transactionId),
+      () => _attachmentRepo.deleteAttachmentsByTransaction(transactionId));
 
   @override
   Future<void> updateAttachmentSortOrder(int id, int sortOrder) =>
-      _attachmentRepo.updateAttachmentSortOrder(id, sortOrder);
+      updateAttachmentSortOrders([(id: id, sortOrder: sortOrder)]);
 
   @override
-  Future<void> updateAttachmentSortOrders(
-          List<({int id, int sortOrder})> updates) =>
-      _attachmentRepo.updateAttachmentSortOrders(updates);
+  Future<void> updateAttachmentSortOrders(List<({int id, int sortOrder})> updates) =>
+      _changeAttachments(db.transactionAttachments.id.isIn(updates.map((row) => row.id)),
+          () => _attachmentRepo.updateAttachmentSortOrders(updates));
 
   @override
   Future<void> updateAttachmentCloudRef(int id,
           {String? cloudFileId, String? cloudSha256}) =>
-      _attachmentRepo.updateAttachmentCloudRef(id,
-          cloudFileId: cloudFileId, cloudSha256: cloudSha256);
+      _changeAttachments(db.transactionAttachments.id.equals(id),
+          () => _attachmentRepo.updateAttachmentCloudRef(id,
+              cloudFileId: cloudFileId, cloudSha256: cloudSha256));
 
   @override
   Future<bool> attachmentExistsByFileName(String fileName) =>
@@ -3125,8 +3347,9 @@ class LocalRepository extends BaseRepository {
       _attachmentRepo.getAllAttachments();
 
   @override
-  Future<void> deleteAttachmentByFileName(String fileName) =>
-      _attachmentRepo.deleteAttachmentByFileName(fileName);
+  Future<void> deleteAttachmentByFileName(String fileName) => _changeAttachments(
+      db.transactionAttachments.fileName.equals(fileName),
+      () => _attachmentRepo.deleteAttachmentByFileName(fileName));
 
   @override
   Stream<List<TransactionAttachment>> watchAttachmentsByTransaction(
@@ -3184,4 +3407,177 @@ class LocalRepository extends BaseRepository {
   @override
   Future<void> removeOverride({required String base, required String quote}) =>
       _exchangeRateRepo.removeOverride(base: base, quote: quote);
+
+  // ============================================
+  // 最近删除（本地回收站，30 天）
+  // ============================================
+
+  /// 回收站保留天数。改动这里会同时影响清理与页面文案。
+  static const int trashRetentionDays = 30;
+
+  @override
+  Future<void> deleteTransactionToTrash(int id) async {
+    final tx = await _transactionRepo.getTransactionById(id);
+    if (tx == null) return;
+    await _snapshotToTrash(tx);
+    // 快照落地后才真正删除（删除本身照旧登记云同步 delete 变更）
+    await deleteTransaction(id);
+  }
+
+  Future<void> _snapshotToTrash(Transaction tx) async {
+    try {
+      final category =
+          tx.categoryId == null ? null : await getCategoryById(tx.categoryId!);
+      final account =
+          tx.accountId == null ? null : await getAccount(tx.accountId!);
+      final toAccount =
+          tx.toAccountId == null ? null : await getAccount(tx.toAccountId!);
+      final tags = await getTagsForTransaction(tx.id);
+      final ledger = await getLedgerById(tx.ledgerId);
+      final item = TrashItem(
+        id: 0,
+        ledgerId: tx.ledgerId,
+        ledgerName: ledger?.name ?? '',
+        syncId: tx.syncId,
+        type: tx.type,
+        amount: tx.amount,
+        happenedAt: tx.happenedAt,
+        deletedAt: DateTime.now(),
+        note: tx.note,
+        categoryId: tx.categoryId,
+        categoryName: category?.name,
+        accountId: tx.accountId,
+        accountName: account?.name,
+        toAccountId: tx.toAccountId,
+        toAccountName: toAccount?.name,
+        currencyCode: tx.currencyCode,
+        nativeAmount: tx.nativeAmount,
+        excludeFromStats: tx.excludeFromStats,
+        excludeFromBudget: tx.excludeFromBudget,
+        tagIds: tags.map((t) => t.id).toList(),
+        tagNames: tags.map((t) => t.name).toList(),
+      );
+      await db.into(db.trashTransactions).insert(
+            TrashTransactionsCompanion.insert(
+              ledgerId: tx.ledgerId,
+              payload: jsonEncode(item.toPayload()),
+              ledgerName: d.Value(ledger?.name ?? ''),
+              syncId: d.Value(tx.syncId),
+              deletedAt: d.Value(DateTime.now()),
+            ),
+          );
+    } catch (e) {
+      // 快照失败不能挡住删除本身，最坏情况只是这笔进不了回收站。
+      logger.warning('Trash', '写入删除快照失败（不影响删除）: $e');
+    }
+  }
+
+  @override
+  Future<List<TrashItem>> getTrashItems({required int ledgerId}) async {
+    await purgeExpiredTrash();
+    final rows = await (db.select(db.trashTransactions)
+          ..where((t) => t.ledgerId.equals(ledgerId))
+          ..orderBy([
+            (t) => d.OrderingTerm.desc(t.deletedAt),
+            (t) => d.OrderingTerm.desc(t.id),
+          ]))
+        .get();
+    return rows
+        .map((r) => TrashItem.fromRow(
+              id: r.id,
+              ledgerId: r.ledgerId,
+              ledgerName: r.ledgerName,
+              syncId: r.syncId,
+              payload: r.payload,
+              deletedAt: r.deletedAt,
+            ))
+        .toList();
+  }
+
+  @override
+  Future<bool> restoreTrashItem(int trashId) async {
+    final row = await (db.select(db.trashTransactions)
+          ..where((t) => t.id.equals(trashId)))
+        .getSingleOrNull();
+    if (row == null) return false;
+    final item = TrashItem.fromRow(
+      id: row.id,
+      ledgerId: row.ledgerId,
+      ledgerName: row.ledgerName,
+      syncId: row.syncId,
+      payload: row.payload,
+      deletedAt: row.deletedAt,
+    );
+
+    // 分类/账户可能在这 30 天里被删掉或改名：还在同一账本才沿用 id。
+    int? categoryId = item.categoryId;
+    if (categoryId != null) {
+      final c = await getCategoryById(categoryId);
+      if (c == null || c.ledgerId != item.ledgerId) categoryId = null;
+    }
+    int? accountId = item.accountId;
+    if (accountId != null) {
+      final a = await getAccount(accountId);
+      if (a == null) accountId = null;
+    }
+    int? toAccountId = item.toAccountId;
+    if (toAccountId != null) {
+      final a = await getAccount(toAccountId);
+      if (a == null) toAccountId = null;
+    }
+    final existingTags = (await getAllTags()).map((t) => t.id).toSet();
+    final tagIds = item.tagIds.where(existingTags.contains).toList();
+
+    // 转账必须有两侧账户；账户被删掉后恢复出来会是一笔没有去向的转账，
+    // 宁可失败让用户在回收站里彻底删掉。
+    if (item.type == 'transfer' && (accountId == null || toAccountId == null)) {
+      logger.warning('Trash', '转账账户已删除，放弃恢复 id=$trashId');
+      return false;
+    }
+
+    // 新 syncId（addTransaction 不传就自动生成）：云端的“删除”标记已经存在，
+    // 复用旧 syncId 会在下一次同步被重新删掉。
+    final newId = await addTransaction(
+      ledgerId: item.ledgerId,
+      type: item.type,
+      amount: item.amount,
+      categoryId: categoryId,
+      accountId: accountId,
+      toAccountId: toAccountId,
+      happenedAt: item.happenedAt,
+      note: item.note,
+      excludeFromStats: item.excludeFromStats,
+      excludeFromBudget: item.excludeFromBudget,
+      currencyCode: item.currencyCode,
+      nativeAmount: item.nativeAmount,
+    );
+    if (tagIds.isNotEmpty) {
+      await updateTransactionTags(transactionId: newId, tagIds: tagIds);
+    }
+    await deleteTrashItem(trashId);
+    return true;
+  }
+
+  @override
+  Future<void> deleteTrashItem(int trashId) async {
+    await (db.delete(db.trashTransactions)
+          ..where((t) => t.id.equals(trashId)))
+        .go();
+  }
+
+  @override
+  Future<int> clearTrash({required int ledgerId}) async {
+    return (db.delete(db.trashTransactions)
+          ..where((t) => t.ledgerId.equals(ledgerId)))
+        .go();
+  }
+
+  @override
+  Future<int> purgeExpiredTrash() async {
+    final cutoff =
+        DateTime.now().subtract(const Duration(days: trashRetentionDays));
+    return (db.delete(db.trashTransactions)
+          ..where((t) => t.deletedAt.isSmallerThanValue(cutoff)))
+        .go();
+  }
 }

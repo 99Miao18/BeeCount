@@ -10,6 +10,7 @@ class RecordingHeader extends StatelessWidget {
       required this.onChanged,
       required this.backLabel,
       required this.onBack,
+      this.showBackButton = true,
       this.moreLabel,
       this.onMore,
       this.height = 50})
@@ -20,6 +21,7 @@ class RecordingHeader extends StatelessWidget {
   final ValueChanged<int> onChanged;
   final String backLabel;
   final VoidCallback onBack;
+  final bool showBackButton;
   final String? moreLabel;
   final VoidCallback? onMore;
   final double height;
@@ -30,10 +32,13 @@ class RecordingHeader extends StatelessWidget {
       child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            BeeIconButton(
-                label: backLabel,
-                icon: const BeeLineIcon('ChevronLeft', size: 22),
-                onPressed: onBack),
+            if (showBackButton)
+              BeeIconButton(
+                  label: backLabel,
+                  icon: const BeeLineIcon('ChevronLeft', size: 22),
+                  onPressed: onBack)
+            else
+              const SizedBox(width: 44),
             Expanded(
                 child: Align(
                     alignment: Alignment.bottomCenter,
@@ -118,6 +123,7 @@ class RecordingAmountCard extends StatelessWidget {
       required this.hint,
       required this.symbol,
       this.conversion,
+      this.trailing,
       this.compact = false});
   final Widget currency;
   final Widget ledger;
@@ -125,6 +131,10 @@ class RecordingAmountCard extends StatelessWidget {
   final String hint;
   final String symbol;
   final Widget? conversion;
+
+  /// 第一行「币种」右侧的附加操作（定制版用来放日期选择）。
+  /// 只有非紧凑布局才有足够宽度，紧凑模式由宿主决定是否传入。
+  final Widget? trailing;
   final bool compact;
 
   @override
@@ -170,6 +180,10 @@ class RecordingAmountCard extends StatelessWidget {
                   height: 32,
                   child: Row(children: [
                     currency,
+                    if (trailing != null) ...[
+                      const SizedBox(width: 8),
+                      trailing!,
+                    ],
                     const SizedBox(width: 12),
                     Expanded(child: ledger)
                   ])),
@@ -199,16 +213,26 @@ class RecordingDetailsCard extends StatelessWidget {
   const RecordingDetailsCard(
       {super.key,
       required this.note,
-      required this.date,
+      this.date,
       required this.tags,
       required this.attachment,
       this.account,
       this.noteToggle,
       this.categoryAction,
+      this.project,
       this.noteExpanded = true});
-  final Widget note, date, tags, attachment;
+  final Widget note;
+
+  /// 定制：日期默认已挪到金额卡第一行（币种右侧），这里为 null 时整段
+  /// 不渲染；紧凑布局仍由宿主传回来，保证小屏也能改日期。
+  final Widget? date;
+  final Widget tags, attachment;
   final Widget? account, noteToggle;
   final Widget? categoryAction;
+
+  /// 定制：账单的可选归属项目（记账页标签行里的独立 chip）。
+  /// 纯展示槽位，选中态与数据由宿主维护。
+  final Widget? project;
   final bool noteExpanded;
 
   @override
@@ -237,8 +261,14 @@ class RecordingDetailsCard extends StatelessWidget {
               if (account != null) Expanded(child: account!),
               if (account != null || (!noteExpanded && noteToggle != null))
                 const SizedBox(width: 4),
-              if (categoryAction == null) date else Flexible(child: date),
-              const SizedBox(width: 4),
+              if (date != null) ...[
+                if (categoryAction == null) date! else Flexible(child: date!),
+                const SizedBox(width: 4),
+              ],
+              if (project != null) ...[
+                project!,
+                const SizedBox(width: 4),
+              ],
               if (noteExpanded || account == null || categoryAction != null)
                 Expanded(child: tags)
               else
@@ -259,6 +289,7 @@ class RecordingCategoryTile extends StatelessWidget {
       this.selected = false,
       this.expanded = false,
       this.hasChildren = false,
+      this.marker,
       this.compact = false});
   final bool compact;
   final String label;
@@ -267,6 +298,10 @@ class RecordingCategoryTile extends StatelessWidget {
   final bool selected;
   final bool expanded;
   final bool hasChildren;
+
+  /// Tiny corner badge on the icon (e.g. "last used" dot). Kept optional so the
+  /// plain category grid stays unchanged.
+  final Widget? marker;
 
   static const _iconExtent = 34.0;
   static const _labelGap = 4.0;
@@ -336,6 +371,8 @@ class RecordingCategoryTile extends StatelessWidget {
                               borderRadius: BorderRadius.circular(12)),
                           child: Stack(children: [
                             Center(child: icon),
+                            if (marker != null)
+                              Positioned(top: 0, right: 0, child: marker!),
                             if (hasChildren)
                               Positioned(
                                   right: 0,
@@ -418,8 +455,12 @@ class RecordingKeypad extends StatelessWidget {
       required this.onBackspace,
       required this.onClear,
       required this.deleteLabel,
-      this.compact = false});
+      this.compact = false,
+      this.rowHeight});
   final bool compact;
+
+  /// 定制:紧凑布局下由宿主指定行高,把省下的高度让给分类区第二排。
+  final double? rowHeight;
   final ValueChanged<String> onDigit;
   final ValueChanged<String> onOperator;
   final VoidCallback onBackspace;
@@ -491,7 +532,7 @@ class RecordingKeypad extends StatelessWidget {
                                     ? onOperator(value)
                                     : onDigit(value),
                             child: SizedBox(
-                                height: compact ? 44 : 46,
+                                height: rowHeight ?? (compact ? 44 : 46),
                                 child: Center(
                                     child: value == '⌫'
                                         ? const BeeLineIcon('Delete', size: 20)

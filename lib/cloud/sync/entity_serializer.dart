@@ -67,8 +67,10 @@ class EntitySerializer {
       'fromAccountId': fromAccountSyncId ?? '',
       'toAccountName': toAccountName ?? '',
       'toAccountId': toAccountSyncId ?? '',
-      if (tagNames != null && tagNames.isNotEmpty) 'tags': tagNames.join(','),
-      if (tagSyncIds != null && tagSyncIds.isNotEmpty) 'tagIds': tagSyncIds,
+      // A supplied empty collection clears the relationship. Omitting both
+      // keys leaves tags untouched in a partial change.
+      if (tagNames != null) 'tags': tagNames.join(','),
+      if (tagSyncIds != null) 'tagIds': tagSyncIds,
       // 即使是 `[]` 也必须写出来，不能变 null 后被 if-spread 过滤掉。否则
       // A 端删光所有附件时 payload 里完全没有 attachments 字段 → B 端没法
       // 区分"没发送附件信息"和"全删光了"，B 就永远同步不到删除。
@@ -121,6 +123,7 @@ class EntitySerializer {
     String? parentSyncId,
     String? iconCloudFileId,
     String? iconCloudSha256,
+    String? ledgerSyncId,
   }) {
     return {
       'syncId': category.syncId,
@@ -141,6 +144,9 @@ class EntitySerializer {
       // 共享账本二级分类:parent 的稳定 syncId,server 端 projection.upsert_category
       // 直接用,不再依赖 parent_name 反查(同名 + 重命名场景更稳)。
       if (parentSyncId != null) 'parentSyncId': parentSyncId,
+      // 定制：分类归属账本（server 忽略该键，仅 App 间同步使用）。
+      if (ledgerSyncId != null && ledgerSyncId.isNotEmpty)
+        'ledgerSyncId': ledgerSyncId,
     };
   }
 

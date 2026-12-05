@@ -117,9 +117,9 @@ class _CategoryGridViewState extends ConsumerState<_CategoryGridView> {
         BeeManagedCategory(
             id: '${cat.id}',
             name: CategoryUtils.getDisplayName(cat.name, context),
-            icon: RecordingCategoryIcon(
+            icon: CategoryIconBadge(
                 category: cat,
-                size: 19,
+                extent: 24,
                 color: Theme.of(context).colorScheme.onSurface),
             detail:
                 '${children.isEmpty ? '' : '${children.length} ${l10n.categorySubCategoryTitle} · '}${l10n.ledgersRecords('$count')}',
@@ -339,13 +339,10 @@ class _SubcategoryDialogState extends ConsumerState<_SubcategoryDialog> {
     final l = AppLocalizations.of(context);
     return BeeDialog(
         title: Row(children: [
-          SizedBox(
-              width: 32,
-              height: 32,
-              child: RecordingCategoryIcon(
-                  category: widget.parentCategory,
-                  size: 22,
-                  color: Theme.of(context).colorScheme.onSurface)),
+          CategoryIconBadge(
+              category: widget.parentCategory,
+              extent: 32,
+              color: Theme.of(context).colorScheme.onSurface),
           const SizedBox(width: 10),
           Expanded(
               child: Text(CategoryUtils.getDisplayName(
@@ -369,9 +366,9 @@ class _SubcategoryDialogState extends ConsumerState<_SubcategoryDialog> {
                               id: '${row.category.id}',
                               name: CategoryUtils.getDisplayName(
                                   row.category.name, context),
-                              icon: RecordingCategoryIcon(
+                              icon: CategoryIconBadge(
                                   category: row.category,
-                                  size: 20,
+                                  extent: 24,
                                   color:
                                       Theme.of(context).colorScheme.onSurface),
                               detail:

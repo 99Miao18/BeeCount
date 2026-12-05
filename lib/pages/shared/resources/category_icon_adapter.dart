@@ -7,6 +7,7 @@ import '../../../services/custom_icon_service.dart';
 import '../../../data/db.dart';
 import '../../../data/models/category_icon.dart';
 import '../../../providers/theme_providers.dart';
+import 'bindings/category_icon_glyph.dart';
 
 /// 获取分类的图标数据。**永远只读 `category.icon` 字段**,不再按名字推导。
 ///
@@ -61,6 +62,24 @@ class CategoryIconWidget extends ConsumerWidget {
         category!.iconType == 'custom' &&
         category!.customIconPath != null) {
       return _buildCustomIcon(category!.customIconPath!, iconColor);
+    }
+
+    // 定制：`color:<Glyph>` 彩色图标。旧实现只处理 iconType='custom'，
+    // 彩色值会落到 getCategoryIconData → Material 白名单 → 兜底 Icons.category，
+    // 于是预算页 / 小组件等调用点显示成旧图标。彩色图标自带强调色，忽略 iconColor。
+    if (category != null && CategoryIconStyle.isColored(category!.icon)) {
+      final glyph = CategoryIconGlyph(
+          icon: category!.icon, size: size, color: iconColor);
+      if (!showBackground) return glyph;
+      return Container(
+        width: size * 1.5,
+        height: size * 1.5,
+        decoration: BoxDecoration(
+          color: backgroundColor ?? iconColor.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(size * 0.375),
+        ),
+        child: Center(child: glyph),
+      );
     }
 
     // 使用 Material Icon

@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' as d;
 import 'package:flutter/foundation.dart' show ValueChanged;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../data/db.dart';
 import '../../../../data/repositories/local/local_repository.dart';
@@ -31,9 +34,13 @@ Future<void> persistRecordingDraft(
   if (ledgerId != ref.read(currentLedgerIdProvider)) {
     throw StateError('Ledger context changed during recording');
   }
+  // 定制：Editor 在共享账本下的分类列表已收敛为「本账本用过的」，用户可能刚
+  // 从「显示全部分类」里挑了某个还没用过的分类。synthetic 分类（id < 0）本身
+  // 就是合法的 SharedLedger 分类，不能因为展示层收敛就拦住保存。
+  final isSyntheticCategory = c.id < 0;
   final available = await ref.read(
       recordingCategoriesProvider((ledgerId: ledgerId, kind: kind)).future);
-  if (!available.any((entry) => entry.id == c.id)) {
+  if (!available.any((entry) => entry.id == c.id) && !isSyntheticCategory) {
     throw StateError('Selected category is no longer available');
   }
   final repo = ref.read(repositoryProvider);
@@ -41,7 +48,6 @@ Future<void> persistRecordingDraft(
   // §7 v25:Category 是来自 SharedLedger* 的 synthetic (id<0)时,
   // categoryId 留 null,override 走 syncId。同理对 account/toAccount。
   // res.accountId 可能也是 synthetic(Account picker 用同一规则)。
-  final isSyntheticCategory = c.id < 0;
   final isSyntheticAccount = res.accountId != null && res.accountId! < 0;
   final categoryIdForWrite = isSyntheticCategory ? null : c.id;
   // synthetic / picker 返 null 时账户 id 写 null。
@@ -56,26 +62,33 @@ Future<void> persistRecordingDraft(
       ? await _resolveSyncIdByAccountId(ref, res.accountId!, ledgerId)
       : null;
   if (editingId != null) {
-    // 编辑模式：使用repository更新交易
-    await repo.updateTransaction(
-      id: editingId,
-      type: kind,
-      amount: res.amount,
-      categoryId: categoryIdForWrite,
-      note: res.note,
-      happenedAt: res.date,
-      accountId: accountIdForUpdate,
-      categorySyncIdOverride: categoryOverride,
-      accountSyncIdOverride: accountOverride,
-      excludeFromStats: res.excludeFromStats,
-      excludeFromBudget: res.excludeFromBudget,
-      currencyCode: res.currencyCode,
-      nativeAmount: res.nativeAmount,
-    );
     transactionId = editingId;
-    // 共享账本:本地 lastEditedByUserId 立即回填,UI 头像组直接展示
-    // 当前 user 为编辑人(否则要等 server 下次 pull 才回来)
-    await TxAuthorService.markEdited(ref, transactionId);
+    // 上游 #658：编辑前校验这笔还在本账本，并把字段更新、标签/附件写库
+    // 收进同一个 SQLite 事务（同步推送的 move 可能在中途把它搬走）。
+    await _editExisting(ref, ledgerId, editingId, () async {
+      await repo.updateTransaction(
+        id: editingId,
+        type: kind,
+        amount: res.amount,
+        categoryId: categoryIdForWrite,
+        note: res.note,
+        happenedAt: res.date,
+        accountId: accountIdForUpdate,
+        categorySyncIdOverride: categoryOverride,
+        accountSyncIdOverride: accountOverride,
+        excludeFromStats: res.excludeFromStats,
+        excludeFromBudget: res.excludeFromBudget,
+        currencyCode: res.currencyCode,
+        nativeAmount: res.nativeAmount,
+      );
+      // 共享账本:本地 lastEditedByUserId 立即回填,UI 头像组直接展示
+      // 当前 user 为编辑人(否则要等 server 下次 pull 才回来)。
+      // 定制: 不 await —— 这一步要取云端 token,网络卡住会把「保存」按钮
+      // 一直转圈(交易其实已经写进本地库)。改后台执行,内部另有超时兜底。
+      unawaited(TxAuthorService.markEdited(ref, transactionId));
+      await _persistRecordingMetadata(ref,
+          transactionId: editingId, result: res, editing: true);
+    });
   } else {
     transactionId = await repo.addTransaction(
       ledgerId: ledgerId,
@@ -93,16 +106,29 @@ Future<void> persistRecordingDraft(
       nativeAmount: res.nativeAmount,
     );
     onCreated(transactionId);
-    // 共享账本:新建本地 tx 也回填创建人 + 编辑人(同一个 user)
-    await TxAuthorService.markCreated(ref, transactionId);
+    // 共享账本:新建本地 tx 也回填创建人 + 编辑人(同一个 user)。
+    // 定制: 同样不 await,避免保存流程阻塞在云端请求上(见上)。
+    unawaited(TxAuthorService.markCreated(ref, transactionId));
+    await _persistRecordingMetadata(ref,
+        transactionId: transactionId, result: res, editing: false);
   }
-  await _persistRecordingMetadata(ref,
-      transactionId: transactionId, result: res, editing: editingId != null);
+  // 账本级账户记忆：新记的这笔用的账户记下来，下次同一账本同一种账默认就用它
+  // （编辑历史流水不动记忆，避免改一笔旧账把默认账户带偏）。
+  if (editingId == null) {
+    await rememberRecordingAccount(ledgerId, kind, res.accountId);
+    // 分类记忆同理：把这次用的分类提到记账页前 3 格的最前面。
+    await rememberRecentCategory(ledgerId, kind, c);
+  }
   // 统一处理：自动/手动同步与状态刷新（后台静默）
-  PostProcessor.sync(ref, ledgerId: ledgerId);
+  unawaited(PostProcessor.sync(ref, ledgerId: ledgerId));
   // 刷新：账本笔数与全局统计
   ref.invalidate(countsForLedgerProvider(ledgerId));
   ref.read(statsRefreshProvider.notifier).state++;
+  // 刷新：分类区「最近使用 / 常用」排序（刚记的这笔要立刻排到第一格）
+  ref.invalidate(
+      recordingCategoryUsageProvider((ledgerId: ledgerId, kind: kind)));
+  ref.invalidate(
+      recordingRecentCategoriesProvider((ledgerId: ledgerId, kind: kind)));
   // 刷新：预算数据
   ref.read(budgetRefreshProvider.notifier).state++;
 }
@@ -161,35 +187,58 @@ Future<void> persistTransferDraft(
     );
     onCreated(transactionId);
     await TxAuthorService.markCreated(ref, transactionId);
+    await _persistRecordingMetadata(ref,
+        transactionId: transactionId, result: result, editing: false);
   } else {
     transactionId = editingId;
-    await repo.updateTransaction(
-      id: transactionId,
-      type: 'transfer',
-      amount: result.amount,
-      categoryId: category.id,
-      accountId: d.Value<int?>(fromId),
-      accountSyncIdOverride: fromOverride,
-      happenedAt: result.date,
-      note: result.note,
-      excludeFromStats: result.excludeFromStats,
-      excludeFromBudget: result.excludeFromBudget,
-      currencyCode: result.currencyCode,
-      nativeAmount: result.nativeAmount,
-    );
-    await repo.updateTransactionFields(
-      id: transactionId,
-      toAccountId: d.Value<int?>(toId),
-      toAccountSyncIdOverride: toOverride,
-      writeToAccountSyncIdOverride: true,
-    );
-    await TxAuthorService.markEdited(ref, transactionId);
+    await _editExisting(ref, ledgerId, transactionId, () async {
+      await repo.updateTransaction(
+        id: transactionId,
+        type: 'transfer',
+        amount: result.amount,
+        categoryId: category.id,
+        accountId: d.Value<int?>(fromId),
+        accountSyncIdOverride: fromOverride,
+        happenedAt: result.date,
+        note: result.note,
+        excludeFromStats: result.excludeFromStats,
+        excludeFromBudget: result.excludeFromBudget,
+        currencyCode: result.currencyCode,
+        nativeAmount: result.nativeAmount,
+      );
+      await repo.updateTransactionFields(
+        id: transactionId,
+        toAccountId: d.Value<int?>(toId),
+        toAccountSyncIdOverride: toOverride,
+        writeToAccountSyncIdOverride: true,
+      );
+      await TxAuthorService.markEdited(ref, transactionId);
+      await _persistRecordingMetadata(ref,
+          transactionId: transactionId, result: result, editing: true);
+    });
   }
-  await _persistRecordingMetadata(ref,
-      transactionId: transactionId, result: result, editing: editingId != null);
-  await PostProcessor.sync(ref, ledgerId: ledgerId);
+  // 定制: 同步不阻塞保存按钮(同上,网络慢时会让保存一直转圈)。
+  unawaited(PostProcessor.sync(ref, ledgerId: ledgerId));
   ref.invalidate(countsForLedgerProvider(ledgerId));
   ref.read(statsRefreshProvider.notifier).state++;
+}
+
+/// A synced move can land while the editor is open. Keep the identity check,
+/// financial update and its tags/attachments within the same SQLite transaction.
+Future<void> _editExisting(
+    WidgetRef ref, int ledgerId, int id, Future<void> Function() update) {
+  final repo = ref.read(repositoryProvider);
+  Future<void> checkedUpdate() async {
+    final live = await repo.getTransactionById(id);
+    if (live == null || live.ledgerId != ledgerId) {
+      throw StateError('The entry is no longer in this ledger');
+    }
+    await update();
+  }
+
+  return repo is LocalRepository
+      ? repo.db.transaction(checkedUpdate)
+      : checkedUpdate();
 }
 
 Future<void> _persistRecordingMetadata(
@@ -200,66 +249,14 @@ Future<void> _persistRecordingMetadata(
 }) async {
   final repo = ref.read(repositoryProvider);
   final res = result;
-  // 更新标签关联
-  // §7 共享账本:tag.id < 0 是 synthetic(Owner tag from SharedLedger*),
-  // 主表 Tags 没该行,不能直接写 transaction_tags.tag_id。分两类:
-  // - 正数 id → 写 transaction_tags 主表(老路径)
-  // - 负数 id → 走 SharedLedgerTags 反查 syncId → 写 transaction_tag_overrides
-  final normalTagIds = res.tagIds.where((id) => id >= 0).toList();
-  final syntheticTagIds = res.tagIds.where((id) => id < 0).toList();
-
-  if (normalTagIds.isNotEmpty) {
+  if (editing || res.tagIds.isNotEmpty) {
     await repo.updateTransactionTags(
       transactionId: transactionId,
-      tagIds: normalTagIds,
+      tagIds: repo is LocalRepository
+          ? res.tagIds
+          : res.tagIds.where((id) => id >= 0).toList(),
     );
     ref.read(tagListRefreshProvider.notifier).state++;
-  } else if (editing) {
-    // 编辑模式没主表 tag → 清掉旧主表关联
-    await repo.removeAllTagsFromTransaction(transactionId);
-    ref.read(tagListRefreshProvider.notifier).state++;
-  }
-
-  // §7 写 override:先反查 tx.syncId + 把 synthetic tag_id 翻译成
-  // Owner tag syncId,再 upsert 进 TransactionTagOverrides
-  if (repo is LocalRepository) {
-    final txRow = await (repo.db.select(repo.db.transactions)
-          ..where((t) => t.id.equals(transactionId)))
-        .getSingleOrNull();
-    final txSyncId = txRow?.syncId;
-    if (txSyncId != null) {
-      await (repo.db.delete(repo.db.transactionTagOverrides)
-            ..where((t) => t.transactionSyncId.equals(txSyncId)))
-          .go();
-      if (syntheticTagIds.isNotEmpty) {
-        final allShared = await repo.db.select(repo.db.sharedLedgerTags).get();
-        final now = DateTime.now().toUtc();
-        for (final sid in syntheticTagIds) {
-          for (final s in allShared) {
-            if (syntheticIdForSyncId(s.syncId) == sid) {
-              await repo.db.into(repo.db.transactionTagOverrides).insert(
-                    TransactionTagOverridesCompanion.insert(
-                      transactionSyncId: txSyncId,
-                      tagSyncId: s.syncId,
-                      createdAt: now,
-                    ),
-                  );
-              break;
-            }
-          }
-        }
-        ref.read(tagListRefreshProvider.notifier).state++;
-      }
-      // 这里**不再**重复 recordLedgerChange(transaction:update)。
-      // 之前为了"override 变化也走 push"专门补一条 update,但
-      // - addTransaction / updateTransaction 已经登记过一次 change
-      // - _serializeEntityForPush('transaction') 在 push 时**统一**读 DB
-      //   最新状态(包括 transaction_tag_overrides 表),payload 自然含
-      //   最新 overrides
-      // 结论:那条补登记的 update 跟前面的 create/update 推同样 payload,
-      // 服务端 sync_changes 表凭空多一条 row(已观察到共享账本 Editor
-      // 创建 tx 时 1 秒内 2 条 identical upsert)。直接砍。
-    }
   }
   // Save files after tag writes, so a failed tag retry cannot duplicate them.
   if (res.pendingAttachments.isNotEmpty) {
@@ -274,34 +271,49 @@ Future<void> _persistRecordingMetadata(
   }
 }
 
-/// 获取默认账户ID（验证币种匹配）
+/// 记账账户记忆的存储键：按「账本 + 收/支」记，值 0 表示上次明确选了
+/// 「不选择账户」。
+String recordingAccountMemoryKey(int ledgerId, String kind) =>
+    'recording_account_memory.$ledgerId.$kind';
+
+/// 保存时记下这笔用的账户，下次在同一个账本记同一种账默认就用它。
+/// 共享账本的账户是临时 id（<0），跨会话不可靠，跳过不记。
+Future<void> rememberRecordingAccount(
+    int ledgerId, String kind, int? accountId) async {
+  if (accountId != null && accountId < 0) return;
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setInt(recordingAccountMemoryKey(ledgerId, kind), accountId ?? 0);
+}
+
+/// 获取默认账户ID（先看本账本上次用的账户，其次全局默认，最后验证币种匹配）
 Future<int?> defaultRecordingAccount(
     WidgetRef ref, String kind, int ledgerId) async {
   try {
-    // 1. 根据类型获取默认账户ID
-    final defaultAccountId = kind == 'income'
-        ? await ref.read(defaultIncomeAccountIdProvider.future)
-        : await ref.read(defaultExpenseAccountIdProvider.future);
-
-    if (defaultAccountId == null) return null;
-
-    // 2. 获取账本币种
     final ledger = await ref.read(ledgerByIdProvider(ledgerId).future);
     if (ledger == null) return null;
 
-    // 3. 获取默认账户信息
-    final account =
-        await ref.read(accountByIdProvider(defaultAccountId).future);
-    if (account == null) return null;
+    Future<bool> usable(int id) async {
+      final account = await ref.read(accountByIdProvider(id).future);
+      // 账户隐藏 #240 E3:默认账户已被隐藏时按「无默认」处理(defensive 兜底,
+      // 正常路径下隐藏时已清 pref,这里防同步竞态等边缘情况)
+      if (account == null || account.hidden) return false;
+      return account.currency == ledger.currency;
+    }
 
-    // 账户隐藏 #240 E3:默认账户已被隐藏时按「无默认」处理(defensive 兜底,
-    // 正常路径下隐藏时已清 pref,这里防同步竞态等边缘情况)
-    if (account.hidden) return null;
+    // 1. 本账本上次记账用过的账户优先（账本级记忆）
+    final prefs = await SharedPreferences.getInstance();
+    final remembered = prefs.getInt(recordingAccountMemoryKey(ledgerId, kind));
+    if (remembered != null) {
+      if (remembered == 0) return null; // 上次明确选了「不选择账户」
+      if (await usable(remembered)) return remembered;
+    }
 
-    // 4. 验证币种匹配
-    if (account.currency != ledger.currency) return null;
-
-    return defaultAccountId;
+    // 2. 全局默认账户
+    final defaultAccountId = kind == 'income'
+        ? await ref.read(defaultIncomeAccountIdProvider.future)
+        : await ref.read(defaultExpenseAccountIdProvider.future);
+    if (defaultAccountId == null) return null;
+    return await usable(defaultAccountId) ? defaultAccountId : null;
   } catch (e) {
     return null;
   }

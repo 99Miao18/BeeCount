@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/repositories/budget_repository.dart';
-import '../../../services/data/category_service.dart';
 import '../../../styles/tokens.dart';
 import '../../../utils/ui_scale_extensions.dart';
+import '../../shared/resources/bindings/category_icon_glyph.dart';
 import '../../shared/resources/category_icon_adapter.dart';
 import 'budget_progress_bar.dart';
 
@@ -53,8 +53,8 @@ class CategoryBudgetTile extends ConsumerWidget {
                       size: 20.0.scaled(context, ref),
                       color: Theme.of(context).colorScheme.primary,
                     )
-                  : Icon(
-                      CategoryService.getCategoryIcon(usage.categoryIcon),
+                  : CategoryIconGlyph(
+                      icon: usage.categoryIcon,
                       size: 20.0.scaled(context, ref),
                       color: Theme.of(context).colorScheme.primary,
                     ),

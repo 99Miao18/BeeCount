@@ -48,7 +48,7 @@ class TransferForm extends ConsumerStatefulWidget {
 
 class TransferFormState extends ConsumerState<TransferForm> {
   int? _fromAccountId, _toAccountId, _retryTransactionId;
-  late final int _ledgerId;
+  late int _ledgerId;
   late DateTime _initialDate;
   GlobalKey<AmountEditorSheetState> _editorKey =
       GlobalKey<AmountEditorSheetState>();
@@ -75,9 +75,43 @@ class TransferFormState extends ConsumerState<TransferForm> {
     _toAccountId = widget.initialToAccountId;
   }
 
+  /// 「放弃本次记账」确认后把表单恢复初始态，并切回明细页。
+  ///
+  /// 转账页是底部 tab 的常驻页（不在路由栈里），确认放弃时不能 pop 路由，
+  /// 否则会弹掉主壳导致黑屏，见 [AmountEditorSheet._confirmCardDiscard]。
+  /// 账户选择也要一起回退，否则 `_accountsChanged` 仍为 true，
+  /// `externalDraftChanged` 会让草稿永远清不掉、后退又弹一次窗。
+  void _discardDraft() {
+    setState(() {
+      _fromAccountId = widget.initialFromAccountId;
+      _toAccountId = widget.initialToAccountId;
+      _retryTransactionId = null;
+      _reset = true;
+      _editorKey = GlobalKey<AmountEditorSheetState>();
+    });
+    ref.read(bottomTabIndexProvider.notifier).state = 0;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    // 内嵌在底部 tab 时常驻，账本可能在明细页被换掉：转账也要跟着换账本，
+    // 否则账户列表和保存目标仍是旧账本。
+    ref.listen<int>(currentLedgerIdProvider, (previous, next) {
+      if (previous == next ||
+          next == _ledgerId ||
+          widget.editingTransactionId != null) {
+        return;
+      }
+      setState(() {
+        _ledgerId = next;
+        _fromAccountId = null;
+        _toAccountId = null;
+        _retryTransactionId = null;
+        _reset = true;
+        _editorKey = GlobalKey<AmountEditorSheetState>();
+      });
+    });
     final base = ref.watch(currentLedgerCurrencyProvider);
     final query = (
       ledgerId: _ledgerId,
@@ -227,6 +261,7 @@ class TransferFormState extends ConsumerState<TransferForm> {
           canSubmit: validPair,
           blockedSubmitLabel: l.transferSelectAccount,
           externalDraftChanged: _accountsChanged,
+          onDiscardDraft: _discardDraft,
           initialDate: _initialDate,
           initialAmount: _reset ? null : widget.initialAmount,
           initialNote: _reset ? null : widget.initialNote,

@@ -1,6 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:collection/collection.dart';
 
+import '../../ai/core/ai_extraction_context.dart';
 import '../../ai/core/bill_info.dart';
 import '../../data/db.dart';
 import '../../data/repositories/base_repository.dart';
@@ -22,6 +23,16 @@ import 'category_matcher.dart';
 /// 依赖 Riverpod,后台自动记账也能复用同一条汇率预拉路径(A6)。
 typedef EnsureRate = Future<bool> Function(String currencyCode);
 
+/// The requested parent is known but the text does not identify a writable
+/// child. No transaction has been created for this bill.
+final class BillCategoryNeedsChoice implements Exception {
+  BillCategoryNeedsChoice({required this.parent, required List<String> choices})
+      : choices = List.unmodifiable(choices);
+
+  final String parent;
+  final List<String> choices;
+}
+
 class BillCreationService {
   static const _tag = 'BillCreation';
 
@@ -36,9 +47,14 @@ class BillCreationService {
   /// **保证 amount 非空且 abs > 0、time 非空**,内部无需再做兜底。
   ///
   /// 返回创建的交易 ID,失败(数据库异常)返回 null。
+  /// [sourceText] 可补充当前这一笔的原文线索。交互入口启用
+  /// [requestCategoryChoice] 时，已知父分类的歧义会在写入前抛出
+  /// [BillCategoryNeedsChoice]，让调用方展示候选。
   Future<int?> createFromBill({
     required BillInfo bill,
     required int ledgerId,
+    String? sourceText,
+    bool requestCategoryChoice = false,
     List<String>? billingTypes,
     List<String>? customTagNames,
     AppLocalizations? l10n,
@@ -55,12 +71,49 @@ class BillCreationService {
     logger.debug(_tag,
         '[类型判断] type=${bill.type?.name} amount=$amount → $transactionType');
 
-    // 2. 查询对应类型的所有可用分类
-    final categories = await _loadUsableCategories(transactionType);
+    // 2. 查询对应类型的所有分类（**只取本账本**：分类严格归属账本，
+    //    跨账本取数会让「投资账本里没有餐饮」的账单匹配到别的账本的餐饮，
+    //    落库后这笔账的分类就不在当前账本的分类树里了）
+    //
+    //    上游 #658 把「完整树」和「可写叶子」拆成两步：hierarchy 用来识别
+    //    AI 回的是父分类并进子树挑子类，categories 只保留可记账的叶子。
+    final hierarchy =
+        await getCategoriesByType(transactionType, ledgerId: ledgerId);
+    final categories = CategoryHierarchy.getUsableCategories(hierarchy);
 
     // 3. 匹配分类(AI 名称 → 完全匹配 → 模糊匹配 → 规则匹配 → 兜底"其他")
-    var categoryId =
-        await _matchCategory(bill.category, bill.note ?? '', categories);
+    //    定制：requestCategoryChoice 一律 false —— 我们的匹配会自己进子树挑
+    //    子类，挑不出来就落未分类，不把「选哪个子类」抛回给对话。
+    // 3.0 分类序号：prompt 把当前账本的分类编了号，模型回 category_index 时
+    //     直接按同一份有序名单反查成名字，再走下面的匹配链。
+    //     这一步是"确定性引用"——不再依赖模型把「外出就餐」这种口语名一字不差
+    //     地吐出来（照 few-shot 回「咖啡」「餐饮」是之前落未分类的主因）。
+    var aiCategory = bill.category;
+    final index = bill.categoryIndex;
+    if (index != null && transactionType != 'transfer') {
+      try {
+        final names = await AiExtractionContext.namesFor(
+            repository: repo,
+            ledgerId: ledgerId,
+            type: transactionType);
+        final target = index - 1;
+        if (target >= 0 && target < names.length) {
+          aiCategory = names[target];
+          logger.debug(_tag,
+              '[分类匹配-序号] #$index → "$aiCategory"（候选 ${names.length} 项）');
+        } else {
+          logger.debug(_tag,
+              '[分类匹配-序号] #$index 越界（候选 ${names.length} 项），回退名字匹配');
+        }
+      } catch (e, st) {
+        logger.warning(_tag, '[分类匹配-序号] 反查失败，回退名字匹配', st);
+      }
+    }
+
+    var categoryId = _matchCategory(aiCategory, bill.note ?? '', categories,
+        hierarchy: hierarchy,
+        sourceText: sourceText,
+        requestCategoryChoice: requestCategoryChoice);
     if (categoryId == null && categories.isNotEmpty) {
       categoryId = _fallbackCategoryId(categories);
     }
@@ -189,16 +242,6 @@ class BillCreationService {
     return transactionId;
   }
 
-  /// 获取按类型过滤的可用分类(排除有子分类的父分类)。公开给业务复用。
-  Future<List<Category>> getCategoriesByType(String type) async {
-    final top = await repo.getTopLevelCategories(type);
-    final all = <Category>[...top];
-    for (final c in top) {
-      all.addAll(await repo.getSubCategories(c.id));
-    }
-    return all;
-  }
-
   // ============================================================
   // 内部实现
   // ============================================================
@@ -219,31 +262,94 @@ class BillCreationService {
     return 'expense';
   }
 
-  Future<List<Category>> _loadUsableCategories(String type) async {
-    final top = await repo.getTopLevelCategories(type);
+  /// 获取该类型的完整分类树，包括有子分类的父分类。
+  ///
+  /// 定制：保留 `ledgerId`（上游只有 type）—— 分类严格归属账本，离开账本就
+  /// 会把别的账本的同名分类当成候选。
+  Future<List<Category>> getCategoriesByType(String type,
+      {int? ledgerId}) async {
+    final top = await repo.getTopLevelCategories(type, ledgerId: ledgerId);
     final all = <Category>[...top];
     for (final c in top) {
       all.addAll(await repo.getSubCategories(c.id));
     }
-    return CategoryHierarchy.getUsableCategories(all);
+    return all;
   }
 
   /// 按 AI 给的 category 名称匹配本地分类。完全匹配 → 模糊匹配 → 规则匹配。
-  Future<int?> _matchCategory(
+  ///
+  /// 定制账本的分类是「父 / 子」两层且只有叶子可记账。prompt 现在给的就是
+  /// 「餐饮 / 买菜做饭」这种路径，所以这里要能剥掉父级；模型偶尔还会回父级
+  /// 泛称（「餐饮」），那就落到该父级子树里按备注挑一个，挑不出来且只有一个
+  /// 子分类时直接用那个，仍不行就返回 null（落未分类，绝不错记到别的族）。
+  ///
+  /// [hierarchy] 是含父分类的完整树：上游 #658 用它判断 AI 回的是不是父级，
+  /// 我们同样用它，避免为找父级再打一次库查询。
+  int? _matchCategory(
     String? aiCategoryName,
     String note,
-    List<Category> categories,
-  ) async {
+    List<Category> categories, {
+    required List<Category> hierarchy,
+    required bool requestCategoryChoice,
+    String? sourceText,
+  }) {
     if (categories.isEmpty) return null;
 
     if (aiCategoryName != null && aiCategoryName.isNotEmpty) {
-      // 完全匹配
-      final exact =
-          categories.firstWhereOrNull((c) => c.name == aiCategoryName);
-      if (exact != null) {
-        logger.debug(_tag,
-            '[分类匹配-完全] AI 分类"$aiCategoryName" → ${exact.name}(ID:${exact.id})');
-        return exact.id;
+      final raw = aiCategoryName.trim();
+      final leaf = _leafName(raw);
+
+      // 父级优先：AI 给的是父分类名（或「父 / 子」里的父）→ 进子树挑子类。
+      // 我们的定制不弹「请选择子类」，挑不出来就继续往下走。
+      for (final candidate in {raw, leaf}) {
+        final parent = hierarchy.firstWhereOrNull((c) =>
+            c.parentId == null && _normName(c.name) == _normName(candidate));
+        if (parent == null) continue;
+        final children =
+            categories.where((c) => c.parentId == parent.id).toList();
+        if (children.isEmpty) continue;
+        final child = CategoryMatcher.matchChild(
+            parent: parent.name,
+            children: children,
+            note: note,
+            sourceText: sourceText);
+        if (child != null) {
+          logger.debug(_tag,
+              '[分类匹配-父级] AI 分类"$raw" → 父「${parent.name}」子树 ${child.name}(ID:${child.id})');
+          return child.id;
+        }
+        if (children.length == 1) {
+          logger.debug(_tag,
+              '[分类匹配-父级唯一] AI 分类"$raw" → ${children.first.name}(ID:${children.first.id})');
+          return children.first.id;
+        }
+        if (requestCategoryChoice) {
+          throw BillCategoryNeedsChoice(
+              parent: parent.name, choices: children.map((c) => c.name).toList());
+        }
+      }
+
+      // 完全匹配：原样（AI 可能回了自定义分类的完整名）或剥掉父级后
+      for (final candidate in {raw, leaf}) {
+        final exact =
+            categories.firstWhereOrNull((c) => c.name == candidate);
+        if (exact != null) {
+          logger.debug(_tag,
+              '[分类匹配-完全] AI 分类"$raw" → ${exact.name}(ID:${exact.id})');
+          return exact.id;
+        }
+      }
+
+      // 归一化后再比一次（空格、全角、大小写差异）
+      final key = _normName(leaf);
+      if (key.isNotEmpty) {
+        final normalized =
+            categories.where((c) => _normName(c.name) == key).firstOrNull;
+        if (normalized != null) {
+          logger.debug(_tag,
+              '[分类匹配-归一] AI 分类"$raw" → ${normalized.name}(ID:${normalized.id})');
+          return normalized.id;
+        }
       }
 
       // 模糊匹配:分类名包含 AI 名,或 AI 名包含分类名(取匹配长度最长的)
@@ -251,9 +357,9 @@ class BillCreationService {
       var bestScore = 0;
       for (final c in categories) {
         var score = 0;
-        if (c.name.contains(aiCategoryName)) {
-          score = aiCategoryName.length;
-        } else if (aiCategoryName.contains(c.name)) {
+        if (c.name.contains(leaf)) {
+          score = leaf.length;
+        } else if (leaf.contains(c.name)) {
           score = c.name.length;
         }
         if (score > bestScore) {
@@ -263,10 +369,11 @@ class BillCreationService {
       }
       if (best != null) {
         logger.debug(_tag,
-            '[分类匹配-模糊] AI 分类"$aiCategoryName" → ${best.name}(ID:${best.id})');
+            '[分类匹配-模糊] AI 分类"$raw" → ${best.name}(ID:${best.id})');
         return best.id;
       }
-      logger.debug(_tag, '[分类匹配] AI 分类"$aiCategoryName" 未匹配,降级规则匹配');
+
+      logger.debug(_tag, '[分类匹配] AI 分类"$raw" 未匹配,降级规则匹配');
     }
 
     return CategoryMatcher.smartMatch(
@@ -276,10 +383,31 @@ class BillCreationService {
     );
   }
 
-  /// 获取兜底分类("其他"系列或最后一个)
+  /// 「父 / 子」路径取最后一段；只有带空格的分隔符才拆，
+  /// 避免把「房贷/房租」这类名字里的斜杠当成层级。
+  static String _leafName(String raw) {
+    var s = raw.trim();
+    for (final sep in [' / ', '／', ' > ', '>', ' - ']) {
+      final i = s.lastIndexOf(sep);
+      if (i >= 0 && i + sep.length < s.length) {
+        s = s.substring(i + sep.length).trim();
+      }
+    }
+    return s;
+  }
+
+  static String _normName(String raw) =>
+      raw.replaceAll(RegExp(r'\s+'), '').replaceAll('　', '').toLowerCase();
+
+  /// 获取兜底分类("其他"系列)。
+  ///
+  /// 定制：**不再退化成「列表最后一个分类」**。分类严格归属账本后，很多账本
+  /// 根本没有「其他」（如投资账本的平台树），取最后一个会把「超市 50 元」
+  /// 记到「华宝」名下 —— 比留空更误导。找不到就返回 null，账单显示「未分类」，
+  /// 用户一眼能看出需要手选。
   int? _fallbackCategoryId(List<Category> categories) {
     if (categories.isEmpty) return null;
-    const keywords = ['其他', 'other', '其它', '杂项', 'misc'];
+    const keywords = ['其他', '其它', '杂项', 'other', 'misc', '未分类'];
     for (final k in keywords) {
       final hit = categories.firstWhereOrNull(
         (c) => c.name.toLowerCase().contains(k.toLowerCase()),
@@ -289,9 +417,8 @@ class BillCreationService {
         return hit.id;
       }
     }
-    final last = categories.last;
-    logger.debug(_tag, '[分类兜底] 使用"${last.name}"(ID:${last.id})');
-    return last.id;
+    logger.debug(_tag, '[分类兜底] 当前账本无「其他」类分类，留空(未分类)');
+    return null;
   }
 
   /// 收入/支出场景的账户匹配。
