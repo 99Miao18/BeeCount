@@ -4778,5 +4778,6 @@
   "imageBillingResultTitle": "已记录 {count} 笔",
   "imageBillingResultHint": "点开任意一笔可核对分类与金额",
   "imageBillingUndoAll": "全部撤销",
-  "imageBillingResultDone": "完成"
+  "imageBillingResultDone": "完成",
+  "imageBillingViewAll": "在明细里查看这几笔"
 }

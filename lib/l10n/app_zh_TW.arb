@@ -4084,5 +4084,6 @@
   "imageBillingResultTitle": "已記錄 {count} 筆",
   "imageBillingResultHint": "點開任意一筆可核對分類與金額",
   "imageBillingUndoAll": "全部撤銷",
-  "imageBillingResultDone": "完成"
+  "imageBillingResultDone": "完成",
+  "imageBillingViewAll": "在明細裡查看這幾筆"
 }

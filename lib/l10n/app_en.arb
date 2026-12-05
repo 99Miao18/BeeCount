@@ -5763,5 +5763,6 @@
   "imageBillingResultTitle": "Recorded {count} entries",
   "imageBillingResultHint": "Tap any entry to verify its category and amount",
   "imageBillingUndoAll": "Undo all",
-  "imageBillingResultDone": "Done"
+  "imageBillingResultDone": "Done",
+  "imageBillingViewAll": "View these in the transaction list"
 }

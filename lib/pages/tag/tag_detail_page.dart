@@ -12,6 +12,7 @@ import '../../services/billing/post_processor.dart';
 import '../../services/project/project_tags.dart';
 import '../../utils/category_utils.dart';
 import '../../utils/month_range.dart';
+import '../project/project_edit_sheet.dart';
 import '../shared/pickers/wheel_date_picker.dart';
 import '../transaction/category_detail_page.dart';
 import '../transaction/transaction_editor_page.dart';
@@ -56,6 +57,14 @@ class _TagDetailPageState extends ConsumerState<TagDetailPage> {
   }
 
   Future<void> _edit(db.Tag tag) async {
+    // 项目走项目编辑面板（带「头像」入口）；普通标签仍走标签编辑页。
+    // 之前统一进 TagEditPage，导致从项目详情点编辑时找不到头像设置，看起来像
+    // "已建好的项目不能加头像"。
+    if (ProjectTags.isProject(tag.name)) {
+      await ProjectEditSheet.show(context, project: tag);
+      if (mounted) _refresh();
+      return;
+    }
     await Navigator.push(context,
         MaterialPageRoute<void>(builder: (_) => TagEditPage(tag: tag)));
     if (mounted) _refresh();

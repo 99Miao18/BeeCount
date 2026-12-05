@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../ai/core/prompt_builder.dart';
 import '../../ai/providers/ai_provider_config.dart';
 import '../../utils/app_localizations_resolver.dart';
+import '../../utils/image_billing_result_sheet.dart';
+import '../../main.dart' show globalNavigatorKey;
 import '../../ai/providers/ai_provider_manager.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers.dart';
@@ -330,6 +333,18 @@ class AutoBillingService {
       }
       logger.info('AutoBilling', '自动记账成功',
           'ids=${result.transactionIds}, 总金额=${result.totalAbsAmount}');
+      // 多笔时给一张可核对的结果卡：手动相册/相机入口早就有，自动截图这条
+      // 链路以前只发通知，用户回到 App 根本看不出刚才记了哪几笔。
+      // 只在 App 前台时弹 —— 后台（锁屏/别的应用）里突然跳一个弹层会打断人，
+      // 那种场景仍然只发通知。
+      if (result.savedCount > 1 &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        final ctx = globalNavigatorKey.currentContext;
+        if (ctx != null) {
+          unawaited(showImageBillingResultSheet(ctx,
+              result: result, ledgerId: ledgerId));
+        }
+      }
       return result.firstTransactionId;
     } catch (e, stackTrace) {
       print('❌ 处理截图失败: $e');

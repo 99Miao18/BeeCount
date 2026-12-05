@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:beecount_business_ui/beecount_business_ui.dart';
 import 'package:beecount_ui/beecount_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:path/path.dart' as p;
 
 import '../../data/db.dart';
 import '../../l10n/app_localizations.dart';
@@ -16,6 +16,7 @@ import '../../services/billing/post_processor.dart';
 import '../../services/data/tag_seed_service.dart';
 import '../../services/project/project_avatar_service.dart';
 import '../../services/project/project_tags.dart';
+import 'widgets/project_avatar_crop_page.dart';
 import '../tag/detail/bindings/tag_detail.dart' show tagDetailColor;
 import '../tag/editor/bindings/tag_editor.dart';
 
@@ -52,9 +53,10 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
       widget.project?.color ?? TagSeedService.getRandomColor();
   bool _saving = false;
 
-  /// 云端头像文件 id（来自标签名里的 `|a=`），以及本次新选待上传的本地文件。
+  /// 云端头像文件 id（来自标签名里的 `|a=`），以及本次新选待上传的图片字节
+  /// （裁剪 + 压缩后的最终结果，选完即上传）。
   String? _avatarId;
-  File? _pickedAvatar;
+  Uint8List? _pickedBytes;
   bool _avatarBusy = false;
 
   @override
@@ -86,11 +88,14 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
     setState(() => _avatarBusy = true);
     try {
       final raw = await ProjectAvatarService.pick(ImageSource.gallery);
-      if (raw == null) return;
-      final compressed = await ProjectAvatarService.compress(raw);
-      final file = compressed ?? raw;
+      if (raw == null || !mounted) return;
+      // 先给用户裁剪/放大，再压到 256 方图 —— 直接压缩成方图会把主体裁掉。
+      final cropped = await ProjectAvatarCropPage.show(context, raw);
+      if (cropped == null || !mounted) return;
+      final compressed =
+          await ProjectAvatarService.compressBytes(cropped) ?? cropped;
       if (!mounted) return;
-      setState(() => _pickedAvatar = file);
+      setState(() => _pickedBytes = compressed);
       await _uploadAvatar(silent: false, l: l);
     } catch (e) {
       if (mounted) {
@@ -103,8 +108,8 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
 
   Future<String?> _uploadAvatar(
       {required bool silent, required AppLocalizations l}) async {
-    final file = _pickedAvatar;
-    if (file == null) return _avatarId;
+    final bytes = _pickedBytes;
+    if (bytes == null) return _avatarId;
     try {
       final provider = await ref.read(sp.beecountCloudProviderInstance.future);
       if (provider == null) {
@@ -113,11 +118,10 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
         }
         return null;
       }
-      final bytes = await ProjectAvatarService.bytesOf(file);
       final result = await provider.uploadCategoryIcon(
         bytes: bytes,
-        fileName: p.basename(file.path),
-        mimeType: ProjectAvatarService.mimeOf(file),
+        fileName: 'project_avatar_${DateTime.now().millisecondsSinceEpoch}.jpg',
+        mimeType: 'image/jpeg',
       );
       await ProjectAvatarService.writeCache(result.fileId, bytes);
       final previous = _avatarId;
@@ -140,7 +144,7 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
     final previous = _avatarId;
     setState(() {
       _avatarId = null;
-      _pickedAvatar = null;
+      _pickedBytes = null;
     });
     if (previous != null) unawaited(ProjectAvatarService.remove(previous));
   }
@@ -163,7 +167,7 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
           : ProjectTags.parse(widget.project!.name).scope;
       // 本次新选了图但还没上传成功 → 再试一次（静默失败则保留原头像）。
       var avatarId = _avatarId;
-      if (_pickedAvatar != null) {
+      if (_pickedBytes != null) {
         avatarId = await _uploadAvatar(silent: true, l: l) ?? _avatarId;
       }
       final saved = await saveTagDraft(ref.read(repositoryProvider),
@@ -197,11 +201,10 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
       {required double size,
       required double radius,
       required double fontSize}) {
-    final picked = _pickedAvatar;
+    final picked = _pickedBytes;
     final cached =
         _avatarId == null ? null : ProjectAvatarService.cacheFileSync(_avatarId!);
-    final file =
-        picked ?? ((cached != null && cached.existsSync()) ? cached : null);
+    final file = (cached != null && cached.existsSync()) ? cached : null;
     final text = _name.text.trim();
     return ClipRRect(
         borderRadius: BorderRadius.circular(radius),
@@ -210,10 +213,13 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
             height: size,
             color: tagDetailColor(_color, Colors.grey),
             alignment: Alignment.center,
-            child: file != null
-                ? Image.file(file,
+            child: picked != null
+                ? Image.memory(picked,
                     width: size, height: size, fit: BoxFit.cover)
-                : Text(
+                : file != null
+                    ? Image.file(file,
+                        width: size, height: size, fit: BoxFit.cover)
+                    : Text(
                     text.isEmpty
                         ? ProjectTags.prefix
                         : text.substring(0, 1),
@@ -288,7 +294,7 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
                             compact: true,
                             onPressed:
                                 (_avatarBusy || _saving) ? null : _pickAvatar),
-                        if (_pickedAvatar != null || _avatarId != null) ...[
+                        if (_pickedBytes != null || _avatarId != null) ...[
                           const SizedBox(width: 8),
                           BeeButton(
                               label: l.projectAvatarRemove,

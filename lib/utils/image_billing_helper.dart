@@ -15,6 +15,8 @@ import '../services/billing/post_processor.dart';
 import '../services/data/tag_seed_service.dart';
 import 'package:beecount_ui/beecount_ui.dart';
 
+import '../pages/transaction/search/bindings/transaction_search.dart';
+import '../pages/transaction/search_page.dart';
 import 'image_billing_result_sheet.dart';
 
 /// 图片记账入口(相册/相机)。瘦身后:UI 流程 + 兜底,业务调 [AiBookkeeper]。
@@ -32,6 +34,23 @@ class ImageBillingHelper {
     WidgetRef ref,
   ) =>
       _processImageBilling(context, ref, ImageSource.camera);
+
+  /// 跳到搜索/明细页并预设「图片记账」标签 + 今天，用来事后回看这一批。
+  ///
+  /// 明细页本身没有筛选面板，筛选能力在搜索页（`SearchPage.initialFilter`），
+  /// 所以这里直接带条件进去，不额外做一套过滤 UI。
+  static Future<void> _openThisBatch(
+      BuildContext context, WidgetRef ref, AppLocalizations l10n) async {
+    final tag = await ref
+        .read(repositoryProvider)
+        .getTagByName(l10n.tagDefaultImageBilling);
+    final today = DateUtils.dateOnly(DateTime.now());
+    if (!context.mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => SearchPage(
+            initialFilter: TransactionSearchFilter(
+                tagId: tag?.id, start: today, end: today))));
+  }
 
   static Future<void> _processImageBilling(
     BuildContext context,
@@ -146,7 +165,9 @@ class ImageBillingHelper {
       // 而明细里同一天可能混着别的账，看不出哪几笔是这次识别的。
       if (result.savedCount > 1) {
         await showImageBillingResultSheet(context,
-            result: result, ledgerId: currentLedger.id);
+            result: result,
+            ledgerId: currentLedger.id,
+            onViewAll: () => _openThisBatch(context, ref, l10n));
         if (context.mounted && result.unconvertedCurrencies.isNotEmpty) {
           showBeeToast(
               context,

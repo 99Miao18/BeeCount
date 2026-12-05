@@ -19,6 +19,7 @@ Future<void> showImageBillingResultSheet(
   BuildContext context, {
   required BookkeepingResult result,
   required int ledgerId,
+  VoidCallback? onViewAll,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -29,17 +30,20 @@ Future<void> showImageBillingResultSheet(
         borderRadius: BorderRadius.vertical(top: Radius.circular(25))),
     constraints:
         BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .82),
-    builder: (_) =>
-        _ImageBillingResultSheet(result: result, ledgerId: ledgerId),
+    builder: (_) => _ImageBillingResultSheet(
+        result: result, ledgerId: ledgerId, onViewAll: onViewAll),
   );
 }
 
 class _ImageBillingResultSheet extends ConsumerStatefulWidget {
   const _ImageBillingResultSheet(
-      {required this.result, required this.ledgerId});
+      {required this.result, required this.ledgerId, this.onViewAll});
 
   final BookkeepingResult result;
   final int ledgerId;
+
+  /// 「在明细里查看」：由调用方负责跳搜索页（它才知道怎么取「图片记账」标签 id）。
+  final VoidCallback? onViewAll;
 
   @override
   ConsumerState<_ImageBillingResultSheet> createState() =>
@@ -145,7 +149,18 @@ class _ImageBillingResultSheetState
               child: BeeButton(
                   label: l.imageBillingResultDone,
                   onPressed: () => Navigator.of(context).pop())),
-        ])
+        ]),
+        if (widget.onViewAll != null)
+          Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: TextButton(
+                  onPressed: () {
+                    final go = widget.onViewAll!;
+                    Navigator.of(context).pop();
+                    go();
+                  },
+                  child: Text(l.imageBillingViewAll,
+                      style: const TextStyle(fontSize: 13))))
       ]),
     );
   }

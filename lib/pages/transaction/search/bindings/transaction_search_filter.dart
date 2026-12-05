@@ -223,25 +223,33 @@ class _FilterState extends State<TransactionSearchFilterDialog> {
                         style: TextStyle(
                             color: Theme.of(context).colorScheme.error))),
             ])),
+        // 取消 / 确定 放同一行左右并排（以前三个按钮挤在 actions 里，窄屏会被
+        // OverflowBar 竖排成三行，白占一屏高度）。清空筛选是低频操作，留在左侧。
         actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(l.commonCancel)),
-          TextButton(
-              onPressed: () => setState(() {
-                    category = null;
-                    account = null;
-                    tag = null;
-                    kind = null;
-                    start = null;
-                    end = null;
-                    uncategorized = false;
-                    minimum.clear();
-                    maximum.clear();
-                    error = null;
-                  }),
-              child: Text(l.searchClearFilter)),
-          FilledButton(onPressed: _submit, child: Text(l.commonConfirm)),
+          Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+              child: Row(children: [
+                TextButton(
+                    onPressed: () => setState(() {
+                          category = null;
+                          account = null;
+                          tag = null;
+                          kind = null;
+                          start = null;
+                          end = null;
+                          uncategorized = false;
+                          minimum.clear();
+                          maximum.clear();
+                          error = null;
+                        }),
+                    child: Text(l.searchClearFilter)),
+                const Spacer(),
+                TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(l.commonCancel)),
+                const SizedBox(width: 6),
+                FilledButton(onPressed: _submit, child: Text(l.commonConfirm)),
+              ])),
         ]);
   }
 }

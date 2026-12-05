@@ -88,12 +88,25 @@ final _currentLedgerPersist = Provider<Future<void>>((ref) {
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getInt('current_ledger_id');
-      if (saved != null) {
+      if (saved == null) return;
+      final repo = ref.read(repositoryProvider);
+      // 自愈：`current_ledger_id` 存的是**本地自增 id**，换手机 / 重建库 / 删过
+      // 账本之后这个 id 可能已经不存在了（真实故障：YO 那台停在 id=2，本地只剩
+      // 3/4/5，于是明细全空、云同步页报「本地找不到 ledger=2」）。所以恢复时
+      // 必须先校验，失效就回落到第一个账本并写回。
+      final exists = (await repo.getLedgerById(saved)) != null;
+      if (exists) {
         final st = ref.read(currentLedgerIdProvider);
         if (st != saved) {
           ref.read(currentLedgerIdProvider.notifier).state = saved;
         }
+        return;
       }
+      final all = await repo.getAllLedgers();
+      if (all.isEmpty) return;
+      final fallback = all.first.id;
+      ref.read(currentLedgerIdProvider.notifier).state = fallback;
+      await prefs.setInt('current_ledger_id', fallback);
     } catch (_) {}
   }();
   // persist on change
@@ -102,6 +115,15 @@ final _currentLedgerPersist = Provider<Future<void>>((ref) {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt('current_ledger_id', next);
     } catch (_) {}
+  });
+  // 运行期守护：账本列表变化（被别人删掉 / 全量拉取重建了 id）时，如果当前
+  // 选中的账本没了，立刻切到第一个。没有这段，删除账本后原地停留会一路空数据。
+  ref.listen<List<Ledger>>(ledgersStreamProvider, (prev, next) {
+    final list = next.valueOrNull;
+    if (list == null || list.isEmpty) return;
+    final cur = ref.read(currentLedgerIdProvider);
+    if (list.any((l) => l.id == cur)) return;
+    ref.read(currentLedgerIdProvider.notifier).state = list.first.id;
   });
   return restored;
 });

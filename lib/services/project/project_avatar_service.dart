@@ -115,6 +115,21 @@ class ProjectAvatarService {
     }
   }
 
+  /// 把裁剪后的字节压成 256 方图（jpg，质量 85）。失败返回 null，调用方回退原图。
+  static Future<Uint8List?> compressBytes(Uint8List input) async {
+    if (input.isEmpty) return null;
+    try {
+      final out = await FlutterImageCompress.compressWithList(input,
+          minWidth: targetSize,
+          minHeight: targetSize,
+          quality: quality,
+          format: CompressFormat.jpeg);
+      return out.isEmpty ? null : out;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static String mimeOf(File file) =>
       path.extension(file.path).toLowerCase() == '.png'
           ? 'image/png'
