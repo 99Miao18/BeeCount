@@ -4,11 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/app_localizations.dart';
 import '../pages/ai/chat/widgets/bill_card_widget.dart';
-import '../pages/transaction/transaction_editor_page.dart';
 import '../providers.dart';
 import '../services/ai/bookkeeping_result.dart';
 import '../services/billing/post_processor.dart';
 import '../services/system/logger_service.dart';
+import 'transaction_edit_utils.dart';
 
 /// 图片识别「一次记了多笔」的结果卡。
 ///
@@ -96,12 +96,23 @@ class _ImageBillingResultSheetState
     }
   }
 
-  void _edit(int txId) {
-    final navigator = Navigator.of(context);
-    navigator.pop();
-    navigator.push(MaterialPageRoute<void>(
-        builder: (_) => TransactionEditorPage(
-            initialKind: 'expense', editingTransactionId: txId)));
+  /// 就地编辑某一笔。
+  ///
+  /// 不能只传 `editingTransactionId`：编辑器拿不到金额/备注/分类/账户，会按
+  /// 「新建」渲染成空白页（4.32 的线上表现）。这里走标准入口
+  /// [TransactionEditUtils.editTransaction]，它会把交易的完整字段带过去。
+  Future<void> _edit(int txId) async {
+    final repo = ref.read(repositoryProvider);
+    final tx = await repo.getTransactionById(txId);
+    if (!mounted) return;
+    if (tx == null) {
+      showBeeToast(context, AppLocalizations.of(context).commonError,
+          tone: BeeTone.warning);
+      return;
+    }
+    await TransactionEditUtils.editTransaction(context, ref, tx, null);
+    // 编辑可能改了金额/分类，卡上的快照已过期 —— 返回后直接关掉卡片。
+    if (mounted) Navigator.of(context).pop();
   }
 
   @override

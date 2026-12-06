@@ -10,6 +10,7 @@ import 'bindings/category_selector.dart';
 import '../resources/bindings/category_icon_badge.dart';
 import '../../../providers.dart';
 import '../../../providers/shared_ledger_providers.dart';
+import '../../../services/system/logger_service.dart';
 import '../../../utils/category_utils.dart';
 
 /// 分类过滤器回调类型
@@ -113,15 +114,35 @@ class _CategorySelectorDialogState
   Object _signature() => (
         ref.read(repositoryProvider),
         ref.read(sharedResourceRefreshProvider),
-        ref.read(syncGenerationProvider)
+        ref.read(syncGenerationProvider),
+        _effectiveLedgerId,
       );
 
-  Future<CategorySelectorData> _load() =>
-      loadCategorySelectorData(ref.read(repositoryProvider),
-          ledgerId: widget.ledgerId,
-          onlyTopLevel: widget.onlyTopLevel,
-          showTransactionCount: widget.showTransactionCount,
-          categoryFilter: widget.categoryFilter);
+  /// 实际用于过滤的账本 id。
+  ///
+  /// 现场（4.34）：明细筛选点「分类筛选」列出的是**所有账本**的分类
+  /// （投资/旅游/家庭全铺在一起，家庭账本 9 条支出却显示 19 条）。上游传下来的
+  /// `ledgerId` 很可能为空/0，`filterCategoriesForLedger` 拿到空上下文就直接
+  /// 返回全量。这里自己兜底：传了就用，没传（或 0）就取当前账本。
+  int? get _effectiveLedgerId {
+    final passed = widget.ledgerId;
+    if (passed != null && passed > 0) return passed;
+    final current = ref.read(currentLedgerIdProvider);
+    return current > 0 ? current : null;
+  }
+
+  Future<CategorySelectorData> _load() async {
+    final ledgerId = _effectiveLedgerId;
+    final data = await loadCategorySelectorData(ref.read(repositoryProvider),
+        ledgerId: ledgerId,
+        onlyTopLevel: widget.onlyTopLevel,
+        showTransactionCount: widget.showTransactionCount,
+        categoryFilter: widget.categoryFilter);
+    // 诊断：再出现"分类乱"时先看这行是「没按账本过滤」还是「数据本身脏」。
+    logger.info('CategoryFilter', '分类选择数据',
+        '账本=${ledgerId ?? '全部'} 传入=${widget.ledgerId} 条数=${data.categories.length}');
+    return data;
+  }
 
   @override
   void initState() {
@@ -347,7 +368,9 @@ class _AllKindsCategoryBody extends StatelessWidget {
             .toLowerCase()
             .contains(q);
 
-    final parents = records.where((c) => c.parentId == null).toList();
+    // 一级判定用 level 而不是 parentId == null：共享账本镜像里 parent_sync_id
+    // 可能缺失，那会让二级分类 parentId 为空、被当成一级铺进分区。
+    final parents = records.where((c) => c.level == 1).toList();
     // 搜索时父分类自身命中，或有命中子分类，都保留（后者要能点进去选）。
     final visible = parents
         .where((p) => hit(p) || _childrenOf(p).any(hit))
