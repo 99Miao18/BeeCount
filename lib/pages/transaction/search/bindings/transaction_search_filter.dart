@@ -2,6 +2,7 @@ import 'package:beecount_ui/beecount_ui.dart';
 import 'package:flutter/material.dart';
 import '../../../../data/db.dart';
 import '../../../../l10n/app_localizations.dart';
+import '../../../../services/project/project_tags.dart';
 import '../../../../utils/category_utils.dart';
 import '../../../shared/selectors/category_selector_dialog.dart';
 import '../../../shared/pickers/wheel_date_picker.dart';
@@ -204,7 +205,13 @@ class _FilterState extends State<TransactionSearchFilterDialog> {
               _select<int>(
                   l.exportCsvHeaderTags,
                   tag,
-                  {for (final t in widget.tags) t.id: t.name},
+                  // 项目标签的存储名是 `◆<账本钥匙>|<项目名>|a=<fileId>`，直接
+                  // 显示会带出一串编码；下拉里统一用剥好的展示名（普通标签原样
+                  // 返回）。存进筛选的仍是 tag.id，不影响过滤逻辑。
+                  {
+                    for (final t in widget.tags)
+                      t.id: ProjectTags.displayName(t.name)
+                  },
                   (v) => setState(() => tag = v)),
               const SizedBox(height: 12),
               _select<String>(

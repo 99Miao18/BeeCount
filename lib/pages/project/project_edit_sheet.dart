@@ -198,15 +198,23 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
   }
 
   /// 头像方块：优先本次新选的文件，其次本地缓存；都没有则回退首字 + 颜色。
+  ///
+  /// [size] 为 null 时不满定尺寸，交给外层（IntrinsicHeight + stretch）撑满
+  /// 右列总高，保证与「项目名称 + 输入框」底边同一条水平线。
   Widget _avatarBox(
-      {required double size,
-      required double radius,
-      required double fontSize}) {
+      {required double radius,
+      required double fontSize,
+      double? size}) {
     final picked = _pickedBytes;
     final cached =
         _avatarId == null ? null : ProjectAvatarService.cacheFileSync(_avatarId!);
     final file = (cached != null && cached.existsSync()) ? cached : null;
     final text = _name.text.trim();
+    final image = picked != null
+        ? Image.memory(picked, fit: BoxFit.cover)
+        : file != null
+            ? Image.file(file, fit: BoxFit.cover)
+            : null;
     return ClipRRect(
         borderRadius: BorderRadius.circular(radius),
         child: Container(
@@ -214,13 +222,8 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
             height: size,
             color: tagDetailColor(_color, Colors.grey),
             alignment: Alignment.center,
-            child: picked != null
-                ? Image.memory(picked,
-                    width: size, height: size, fit: BoxFit.cover)
-                : file != null
-                    ? Image.file(file,
-                        width: size, height: size, fit: BoxFit.cover)
-                    : Text(
+            child: image ??
+                Text(
                     text.isEmpty
                         ? ProjectTags.prefix
                         : text.substring(0, 1),
@@ -260,30 +263,41 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      GestureDetector(
-                          onTap: (_avatarBusy || _saving) ? null : _pickAvatar,
-                          child: Stack(children: [
-                            _avatarBox(size: 56, radius: 16, fontSize: 22),
-                            // 右下角小相机角标，提示头像可点。
-                            Positioned(
-                                right: 0,
-                                bottom: 0,
-                                child: Container(
-                                    width: 20,
-                                    height: 20,
-                                    decoration: BoxDecoration(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .primary,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                            color: BeeCardTheme.of(context)
-                                                .overlay,
-                                            width: 2)),
-                                    child: const Icon(Icons.camera_alt,
-                                        size: 11, color: Colors.white)))
-                          ])),
+                    // 头像不再固定 56：用 IntrinsicHeight 让它和右列
+                    // 「项目名称行 + 输入框」等高、底边同一条水平线（用户反馈
+                    // 两者不齐）。宽度给 64（比原 56 放大一点），高度撑满。
+                    IntrinsicHeight(
+                        child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                      SizedBox(
+                          width: 64,
+                          child: GestureDetector(
+                              onTap: (_avatarBusy || _saving)
+                                  ? null
+                                  : _pickAvatar,
+                              child: Stack(children: [
+                                _avatarBox(radius: 16, fontSize: 26),
+                                // 右下角小相机角标，提示头像可点。
+                                Positioned(
+                                    right: 0,
+                                    bottom: 0,
+                                    child: Container(
+                                        width: 20,
+                                        height: 20,
+                                        decoration: BoxDecoration(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .primary,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                                color: BeeCardTheme.of(
+                                                        context)
+                                                    .overlay,
+                                                width: 2)),
+                                        child: const Icon(Icons.camera_alt,
+                                            size: 11, color: Colors.white)))
+                              ]))),
                       const SizedBox(width: 14),
                       Expanded(
                           child: Column(
@@ -313,7 +327,7 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
                                 ],
                                 onChanged: (_) => setState(() {}))
                           ]))
-                    ]),
+                    ])),
                     const SizedBox(height: 10),
                     Row(children: [
                       TextButton.icon(
@@ -355,7 +369,10 @@ class _ProjectEditSheetState extends ConsumerState<ProjectEditSheet> {
                         style: const TextStyle(
                             fontSize: 14, fontWeight: FontWeight.w600)),
                     const SizedBox(height: 12),
+                    // 固定 7 列：28 色正好 7×4 整阵；原来的 Wrap 自动换行在
+                    // 窄屏只有 6 列，末行 2 个缩在左边，右边空一格很难看。
                     BeeColorPalette<String>(
+                        columns: 7,
                         value: _color,
                         items: [
                           for (final hex in colors)
