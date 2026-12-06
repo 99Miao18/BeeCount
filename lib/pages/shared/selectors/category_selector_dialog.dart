@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/db.dart';
+import '../../../data/repositories/local/local_repository.dart';
 import '../../../l10n/app_localizations.dart';
 import 'bindings/category_selector.dart';
 import '../resources/bindings/category_icon_badge.dart';
@@ -12,6 +13,7 @@ import '../../../providers.dart';
 import '../../../providers/shared_ledger_providers.dart';
 import '../../../services/system/logger_service.dart';
 import '../../../utils/category_utils.dart';
+import '../../../utils/shared_ledger_picker_filter.dart';
 
 /// 分类过滤器回调类型
 /// 返回 true 表示该分类可选，返回 false 表示不可选（置灰）
@@ -133,14 +135,52 @@ class _CategorySelectorDialogState
 
   Future<CategorySelectorData> _load() async {
     final ledgerId = _effectiveLedgerId;
-    final data = await loadCategorySelectorData(ref.read(repositoryProvider),
+    final repo = ref.read(repositoryProvider);
+    var data = await loadCategorySelectorData(repo,
         ledgerId: ledgerId,
         onlyTopLevel: widget.onlyTopLevel,
         showTransactionCount: widget.showTransactionCount,
         categoryFilter: widget.categoryFilter);
+    var narrowedNote = '';
+    // Editor + 共享账本：与记账页同一个口径 —— 只保留「本账本用过的分类」。
+    //
+    // 为什么必须收敛：Editor 的分类镜像来自服务端 /shared-resources，是**按
+    // owner 而非按账本**返回的全部账本并集，`filterCategoriesForLedger` 只能按
+    // ledgerSyncId 过滤镜像行，挡不住「同一 owner 的其它账本分类」。现场：
+    // YO 打开筛选看到投资/旅游/家庭的分类全混在一起。
+    if (widget.type == 'all' && repo is LocalRepository && ledgerId != null) {
+      final scope = await repo.db.loadLedgerPickerContext(ledgerId);
+      if (scope != null && scope.isEditorInShared) {
+        final used = await repo.db.usedCategorySyncIdsForLedger(ledgerId);
+        if (used.isNotEmpty) {
+          final byId = {for (final c in data.categories) c.id: c};
+          final keep = <int>{};
+          for (final category in data.categories) {
+            final syncId = category.syncId;
+            if (syncId == null || !used.contains(syncId)) continue;
+            keep.add(category.id);
+            // 二级要连带保留祖先链，否则父级被滤掉后没法展开。
+            var parentId = category.parentId;
+            var guard = 0;
+            while (parentId != null &&
+                byId.containsKey(parentId) &&
+                guard++ < 8) {
+              keep.add(parentId);
+              parentId = byId[parentId]?.parentId;
+            }
+          }
+          final narrowed =
+              data.categories.where((c) => keep.contains(c.id)).toList();
+          if (narrowed.isNotEmpty) {
+            data = CategorySelectorData(narrowed, data.counts, data.eligible);
+          }
+          narrowedNote = ' 收敛后=${data.categories.length}';
+        }
+      }
+    }
     // 诊断：再出现"分类乱"时先看这行是「没按账本过滤」还是「数据本身脏」。
     logger.info('CategoryFilter', '分类选择数据',
-        '账本=${ledgerId ?? '全部'} 传入=${widget.ledgerId} 条数=${data.categories.length}');
+        '账本=${ledgerId ?? '全部'} 传入=${widget.ledgerId} 条数=${data.categories.length}$narrowedNote');
     return data;
   }
 
