@@ -115,32 +115,45 @@ class AutoBillingService {
     } catch (_) {}
   }
 
+  /// 通知点击处理中的全局互斥。
+  ///
+  /// AutoBillingService 在截图监听/图片分享/AppLink 三处各建一个实例，它们
+  /// 都会注册通知回调、也都会读启动详情 —— 不加锁的话冷启动会连着弹 3 张
+  /// 结果卡（现场日志：通知启动详情打了 3 行）。
+  static bool _tapHandling = false;
+
   /// 用户点了记账结果通知（前台/后台切回/冷启动）：等 Navigator 就绪后弹结果卡。
   ///
   /// 冷启动时 splash + 数据库初始化常超过几秒，这里最多等 15 秒
   /// （25 × 600ms）；等不到就**保留**暂存，下次再弹。
   Future<void> _handleResultNotificationTap() async {
-    final pending = await _peekPendingResult();
-    if (pending == null) {
-      logger.info('AutoBilling', '点通知：无暂存结果（可能已弹过或已被清理）');
-      return;
+    if (_tapHandling) return;
+    _tapHandling = true;
+    try {
+      final pending = await _peekPendingResult();
+      if (pending == null) {
+        logger.info('AutoBilling', '点通知：无暂存结果（可能已弹过或已被清理）');
+        return;
+      }
+      BuildContext? ctx;
+      for (var i = 0; i < 25; i++) {
+        ctx = globalNavigatorKey.currentContext;
+        if (ctx != null && ctx.mounted) break;
+        await Future.delayed(const Duration(milliseconds: 600));
+      }
+      if (ctx == null || !ctx.mounted) {
+        logger.warning('AutoBilling', '点通知弹卡失败: 导航 15s 内未就绪（暂存保留）');
+        return;
+      }
+      logger.info('AutoBilling', '点通知弹结果卡',
+          '成功=${pending.result.savedCount} ledger=${pending.ledgerId}');
+      await showImageBillingResultSheet(ctx,
+          result: pending.result, ledgerId: pending.ledgerId);
+      // 弹卡流程走完（用户关掉）再清，保证异常中断时数据还在。
+      await _clearPendingResult();
+    } finally {
+      _tapHandling = false;
     }
-    BuildContext? ctx;
-    for (var i = 0; i < 25; i++) {
-      ctx = globalNavigatorKey.currentContext;
-      if (ctx != null && ctx.mounted) break;
-      await Future.delayed(const Duration(milliseconds: 600));
-    }
-    if (ctx == null || !ctx.mounted) {
-      logger.warning('AutoBilling', '点通知弹卡失败: 导航 15s 内未就绪（暂存保留）');
-      return;
-    }
-    logger.info('AutoBilling', '点通知弹结果卡',
-        '成功=${pending.result.savedCount} ledger=${pending.ledgerId}');
-    await showImageBillingResultSheet(ctx,
-        result: pending.result, ledgerId: pending.ledgerId);
-    // 弹卡流程走完（用户关掉）再清，保证异常中断时数据还在。
-    await _clearPendingResult();
   }
 
   /// 解析当前账本 ID(Provider → SharedPreferences → 数据库默认)。
