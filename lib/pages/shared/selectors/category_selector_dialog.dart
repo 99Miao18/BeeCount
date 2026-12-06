@@ -100,6 +100,16 @@ class _CategorySelectorDialogState
   late Future<CategorySelectorData> _future;
   late Object _loadedSignature;
 
+  /// 'all' 视图的搜索词（支出/收入分区网格）。
+  final _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   Object _signature() => (
         ref.read(repositoryProvider),
         ref.read(sharedResourceRefreshProvider),
@@ -180,6 +190,21 @@ class _CategorySelectorDialogState
                     !(widget.excludeNames?.contains(c.name) ?? false) &&
                     !(widget.excludeIds?.contains(c.id) ?? false))
                 .toList();
+            // 「收支都要选」的场景（明细筛选）改用分区网格：支出在上、收入
+            // 在下，一级分类四列平铺。原来的树形展开把收支混在一列里，二级
+            // 分类和一级交错、还要逐层展开，用户反馈"比较混乱"。
+            if (widget.type == 'all') {
+              return _AllKindsCategoryBody(
+                data: data,
+                records: records,
+                selectedId: widget.currentCategoryId,
+                includeParentCategories: widget.includeParentCategories,
+                searchController: _searchController,
+                query: _query,
+                onQueryChanged: (value) => setState(() => _query = value),
+                onPicked: (category) => Navigator.pop(context, category),
+              );
+            }
             final parents = records.where((c) => c.parentId == null).toList();
             BeeCategoryChoice choice(Category category, {bool parent = false}) {
               final children = parent
@@ -231,6 +256,146 @@ class _CategorySelectorDialogState
           },
         ),
       ),
+    );
+  }
+}
+
+/// 「支出 + 收入」两分区的分类网格（明细筛选等收支都要选的场景专用）。
+///
+/// 布局照搬记账页：一级分类四列平铺，带二级的分类点开弹二级网格（点即选中
+/// 返回），不再用树形逐层展开 —— 原来是收支混在一列里、二级和一级交错缩进，
+/// 用户反馈"比较混乱"。
+class _AllKindsCategoryBody extends StatelessWidget {
+  const _AllKindsCategoryBody({
+    required this.data,
+    required this.records,
+    required this.selectedId,
+    required this.includeParentCategories,
+    required this.searchController,
+    required this.query,
+    required this.onQueryChanged,
+    required this.onPicked,
+  });
+
+  final CategorySelectorData data;
+  final List<Category> records;
+  final int? selectedId;
+
+  /// 一级分类本身是否可选（筛选场景为 true：可以按「餐饮」整块过滤）。
+  final bool includeParentCategories;
+  final TextEditingController searchController;
+  final String query;
+  final ValueChanged<String> onQueryChanged;
+  final ValueChanged<Category> onPicked;
+
+  List<Category> _childrenOf(Category parent) =>
+      records.where((c) => c.parentId == parent.id).toList();
+
+  bool _enabled(Category category) => data.eligible[category.id] ?? true;
+
+  BeeCategoryChoice _choice(BuildContext context, Category category) =>
+      BeeCategoryChoice(
+        id: '${category.id}',
+        label: CategoryUtils.getDisplayName(category.name, context),
+        icon: CategoryIconBadge(category: category, extent: 20),
+        enabled: _enabled(category),
+      );
+
+  /// 点一级分类：有二级就弹二级网格（第一个格子是一级本身，便于整块过滤），
+  /// 没有二级直接选中返回。
+  Future<void> _pick(BuildContext context, Category parent) async {
+    final children = _childrenOf(parent);
+    if (children.isEmpty) {
+      onPicked(parent);
+      return;
+    }
+    final picked = await showBeeSheet<Category>(
+      context,
+      title: CategoryUtils.getDisplayName(parent.name, context),
+      child: Builder(
+          builder: (sheetContext) => SizedBox(
+                height: MediaQuery.sizeOf(sheetContext).height * .55,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: RecordingSubcategoryGrid(
+                    items: [
+                      if (includeParentCategories && _enabled(parent))
+                        _choice(sheetContext, parent),
+                      for (final child in children) _choice(sheetContext, child),
+                    ],
+                    selected: selectedId?.toString(),
+                    onSelected: (id) {
+                      final category = '${parent.id}' == id
+                          ? parent
+                          : children.firstWhere((c) => '${c.id}' == id);
+                      Navigator.pop(sheetContext, category);
+                    },
+                  ),
+                ),
+              )),
+    );
+    if (picked != null) onPicked(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final q = query.trim().toLowerCase();
+    bool hit(Category category) =>
+        q.isEmpty ||
+        CategoryUtils.getDisplayName(category.name, context)
+            .toLowerCase()
+            .contains(q);
+
+    final parents = records.where((c) => c.parentId == null).toList();
+    // 搜索时父分类自身命中，或有命中子分类，都保留（后者要能点进去选）。
+    final visible = parents
+        .where((p) => hit(p) || _childrenOf(p).any(hit))
+        .toList();
+
+    Widget section(String kind, String label) {
+      final items = visible.where((p) => p.kind == kind).toList();
+      if (items.isEmpty) return const SizedBox.shrink();
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(2, 6, 2, 8),
+          child: Text(label,
+              style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        ),
+        RecordingSubcategoryGrid(
+          items: [for (final p in items) _choice(context, p)],
+          selected: selectedId?.toString(),
+          onSelected: (id) =>
+              _pick(context, items.firstWhere((p) => '${p.id}' == id)),
+        ),
+        const SizedBox(height: 12),
+      ]);
+    }
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        BeeSearchField(
+            hint: l.searchCategoryHint,
+            controller: searchController,
+            onChanged: onQueryChanged),
+        const SizedBox(height: 8),
+        if (visible.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Text(l.categoryEmpty,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    fontSize: 13, color: Theme.of(context).hintColor)),
+          )
+        else ...[
+          section('expense', l.categoryExpense),
+          section('income', l.categoryIncome),
+        ],
+      ]),
     );
   }
 }

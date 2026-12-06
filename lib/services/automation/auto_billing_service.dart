@@ -15,6 +15,7 @@ import '../../ai/providers/ai_provider_manager.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers.dart';
 import '../../providers/ai_chat_providers.dart';
+import '../ai/billing_image_service.dart';
 import '../ai/bookkeeping_result.dart';
 import '../attachment_service.dart';
 import '../billing/post_processor.dart';
@@ -359,43 +360,70 @@ class AutoBillingService {
       final aiStartTime = DateTime.now().millisecondsSinceEpoch;
       logger.info('AutoBilling', '开始 AI 视觉识别 + 落库');
 
+      // 识别前压图：与「相册/相机」手动入口对齐（那里走 BillingImageService）。
+      // 原图直接 base64 上传在部分网络会被中途断开 —— 现场（4.33）设置页用
+      // 内置小图测试通过，自动识别连续两次 DioExceptionType.unknown，就是这个
+      // 差异。压图失败/超时一律退回原图，绝不因压缩阻断记账。
+      BillingImageFiles? prepared;
+      if (recognitionImagePath == null) {
+        try {
+          prepared = await BillingImageService()
+              .prepare(file, keepOriginal: true)
+              .timeout(const Duration(seconds: 8));
+          logger.info(
+              'AutoBilling',
+              '识别图已压缩',
+              '原=${await file.length()}B 压缩后=${await prepared.recognition.length()}B');
+        } catch (e) {
+          logger.warning('AutoBilling', '识别图压缩失败/超时，改用原图: $e');
+          prepared = null;
+        }
+      }
+
       final autoAddAttachment =
           _container.read(smartBillingAutoAttachmentProvider);
-      final result = await _container.read(aiBookkeeperProvider).fromImage(
-        image: recognitionImagePath == null ? file : File(recognitionImagePath),
-        ledgerId: ledgerId,
-        billGuard: PromptBuilder.billGuardForImage,
-        billingTypes: const [
-          TagSeedService.billingTypeImage,
-          TagSeedService.billingTypeAi,
-        ],
-        l10n: resolveAppLocalizations(null),
-        // 多笔截图(罕见,但 AI 可能识别出一张账单页里的多笔)时,每笔都挂
-        // 同一张原图,与相册路径行为对齐。
-        //
-        // 走 urgent 模式:跳过 FlutterImageCompress(platform channel,后台冻
-        // 结时会卡)和 _getImageInfo,用 sync File.copy 几十 ms 内完成。
-        // 这样 attachment 在 perform() return 前就写完,不依赖用户开 app。
-        onSaved: autoAddAttachment
-            ? (txId, _) async {
-                try {
-                  final attachmentService =
-                      _container.read(attachmentServiceProvider);
-                  await attachmentService.saveAttachment(
-                    transactionId: txId,
-                    sourceFile: file,
-                    index: 0,
-                    urgent: true,
-                  );
-                  _container
-                      .read(attachmentListRefreshProvider.notifier)
-                      .state++;
-                } catch (e, st) {
-                  logger.error('AutoBilling', '保存截图附件失败', e, st);
+      BookkeepingResult result;
+      try {
+        result = await _container.read(aiBookkeeperProvider).fromImage(
+          image: prepared?.recognition ??
+              (recognitionImagePath == null ? file : File(recognitionImagePath)),
+          ledgerId: ledgerId,
+          billGuard: PromptBuilder.billGuardForImage,
+          billingTypes: const [
+            TagSeedService.billingTypeImage,
+            TagSeedService.billingTypeAi,
+          ],
+          l10n: resolveAppLocalizations(null),
+          // 多笔截图(罕见,但 AI 可能识别出一张账单页里的多笔)时,每笔都挂
+          // 同一张原图,与相册路径行为对齐。
+          //
+          // 走 urgent 模式:跳过 FlutterImageCompress(platform channel,后台冻
+          // 结时会卡)和 _getImageInfo,用 sync File.copy 几十 ms 内完成。
+          // 这样 attachment 在 perform() return 前就写完,不依赖用户开 app。
+          onSaved: autoAddAttachment
+              ? (txId, _) async {
+                  try {
+                    final attachmentService =
+                        _container.read(attachmentServiceProvider);
+                    await attachmentService.saveAttachment(
+                      transactionId: txId,
+                      sourceFile: file,
+                      index: 0,
+                      urgent: true,
+                    );
+                    _container
+                        .read(attachmentListRefreshProvider.notifier)
+                        .state++;
+                  } catch (e, st) {
+                    logger.error('AutoBilling', '保存截图附件失败', e, st);
+                  }
                 }
-              }
-            : null,
-      );
+              : null,
+        );
+      } finally {
+        // 压缩用的临时目录用完即删（附件存的是原图 file，不受影响）。
+        await prepared?.dispose();
+      }
 
       final aiElapsed = DateTime.now().millisecondsSinceEpoch - aiStartTime;
       logger.info('AutoBilling', 'AI 识别 + 落库完成',
