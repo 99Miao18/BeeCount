@@ -129,6 +129,7 @@ class _CloudConfigurationControlsState
               onChanged: (value) => setState(() => _selectedTab = value))),
       Expanded(
         child: activeAsync.when(
+          skipLoadingOnReload: true,
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (e, _) => Center(
               child: Text('${AppLocalizations.of(context).commonError}: $e')),
@@ -171,6 +172,7 @@ class _CloudConfigurationControlsState
 
                   // WebDAV
                   webdavAsync.when(
+                    skipLoadingOnReload: true,
                     loading: () => const SizedBox(
                         height: 100,
                         child: Center(child: CircularProgressIndicator())),
@@ -202,6 +204,7 @@ class _CloudConfigurationControlsState
 
                   // S3
                   s3Async.when(
+                    skipLoadingOnReload: true,
                     loading: () => const SizedBox(
                         height: 100,
                         child: Center(child: CircularProgressIndicator())),
@@ -231,6 +234,7 @@ class _CloudConfigurationControlsState
 
                   // Supabase
                   supabaseAsync.when(
+                    skipLoadingOnReload: true,
                     loading: () => const SizedBox(
                         height: 100,
                         child: Center(child: CircularProgressIndicator())),
@@ -265,6 +269,7 @@ class _CloudConfigurationControlsState
                 padding: const EdgeInsets.all(16),
                 children: [
                   beecountCloudAsync.when(
+                    skipLoadingOnReload: true,
                     loading: () => const SizedBox(
                         height: 100,
                         child: Center(child: CircularProgressIndicator())),

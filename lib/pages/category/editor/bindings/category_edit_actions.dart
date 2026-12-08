@@ -99,19 +99,32 @@ mixin _CategoryEditActions on ConsumerState<CategoryEditPage> {
   Future<void> _selectParent() async {
     final repo = ref.read(repositoryProvider), l = AppLocalizations.of(context);
     final future = () async {
-      var all = await repo.getTopLevelCategories(widget.kind);
-      // 定制 v38：分类严格归属账本。这里必须按当前账本过滤——每个账本都
-      // 自带一整套模板分类，不过滤的话「餐饮」「大交通」会按账本数量重复
-      // 堆成一长串，用户根本分不清哪个是当前账本的。
+      final categories = await repo.getAllCategories();
+      final counts = await repo.getAllCategoryTransactionCounts();
+      // 定制 v38：分类严格归属账本。每个账本都自带一整套模板分类，不过滤的话
+      // 「餐饮」「大交通」会按账本数量重复堆成一长串，用户分不清哪个是本账本的。
+      // （下面按当前账本 ledgerId 过滤，与上游的笔数统计并存。）
+      var all = categories
+          .where((c) =>
+              c.kind == widget.kind && c.level == 1 && c.parentId == null)
+          .toList();
       if (repo is LocalRepository) {
         final ledgerId = _targetLedgerId;
         all = all.where((c) => c.ledgerId == ledgerId).toList();
       }
-      return Future.wait(all.map((c) async {
-        final count = await repo.getTransactionCountByCategory(c.id);
-        final enabled = await repo.hasSubCategories(c.id) || count == 0;
-        return (category: c, count: count, enabled: enabled);
-      }));
+      final parentsWithChildren = <int>{
+        for (final item in categories)
+          if (item.parentId != null) item.parentId!
+      };
+      return [
+        for (final c in all)
+          (
+            category: c,
+            count: counts[c.id] ?? 0,
+            enabled:
+                parentsWithChildren.contains(c.id) || (counts[c.id] ?? 0) == 0,
+          )
+      ];
     }();
     final selected = await showBeeSheet<db.Category>(context,
         title: l.categorySelectParentTitle,
@@ -275,6 +288,7 @@ mixin _CategoryEditActions on ConsumerState<CategoryEditPage> {
   }
 
   void _refresh() {
+    ref.read(categoryListRefreshProvider.notifier).state++;
     ref.invalidate(categoriesProvider);
     if (widget.kind == 'transfer') ref.invalidate(transferCategoryProvider);
     final ledgerId = _targetLedgerId;

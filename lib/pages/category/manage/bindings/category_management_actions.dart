@@ -318,6 +318,8 @@ mixin _CategoryManagementActions on ConsumerState<CategoryManagePage> {
       if (activeLedgerId > 0) {
         unawaited(PostProcessor.sync(ref, ledgerId: activeLedgerId));
       }
+      ref.read(categoryListRefreshProvider.notifier).state++;
+      ref.invalidate(categoriesProvider);
       ref.invalidate(categoriesWithCountProvider);
       showBeeToast(context, l10n.categoryGenerateDefaultSuccess(createdCount),
           tone: BeeTone.success);
@@ -516,6 +518,8 @@ mixin _CategoryManagementActions on ConsumerState<CategoryManagePage> {
             importResult.iconsImported,
           ),
           tone: BeeTone.success);
+      ref.read(categoryListRefreshProvider.notifier).state++;
+      ref.invalidate(categoriesProvider);
       ref.invalidate(categoriesWithCountProvider);
     } catch (e) {
       logger.error('CategoryManage', '导入分类失败: $e');
@@ -611,6 +615,8 @@ mixin _CategoryManagementActions on ConsumerState<CategoryManagePage> {
       if (!mounted) return;
       showBeeToast(context, l10n.categoryClearUnusedSuccess(ids.length),
           tone: BeeTone.success);
+      ref.read(categoryListRefreshProvider.notifier).state++;
+      ref.invalidate(categoriesProvider);
       ref.invalidate(categoriesWithCountProvider);
     } catch (e) {
       logger.error('CategoryManage', '清空未使用分类失败: $e');

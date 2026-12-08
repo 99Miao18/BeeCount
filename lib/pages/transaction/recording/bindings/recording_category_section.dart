@@ -42,8 +42,9 @@ final recordingCategoryNarrowingAvailableProvider = FutureProvider.autoDispose
   return used.isNotEmpty;
 });
 
-final recordingCategoriesProvider = FutureProvider.autoDispose
-    .family<List<Category>, ({int ledgerId, String kind})>((ref, query) async {
+final recordingCategoriesProvider = FutureProvider.family<List<Category>,
+    ({int ledgerId, String kind})>((ref, query) async {
+  ref.watch(categoryListRefreshProvider);
   ref.watch(sharedResourceRefreshProvider);
   ref.watch(syncGenerationProvider);
   final showAll = ref.watch(recordingShowAllEditorCategoriesProvider);
@@ -342,6 +343,7 @@ class _RecordingCategorySectionState
               builder: (sheetContext, ref, _) => ref
                   .watch(recordingCategoriesProvider(query))
                   .when(
+                      skipLoadingOnReload: true,
                       loading: () =>
                           const Center(child: CircularProgressIndicator()),
                       error: (_, __) => BeeStatus(
@@ -791,6 +793,7 @@ class _RecordingCategorySectionState
             720;
     final query = (ledgerId: widget.ledgerId, kind: widget.kind);
     return ref.watch(recordingCategoriesProvider(query)).when(
+      skipLoadingOnReload: true,
       loading: () {
         _placeMoreInDetails(false);
         return const BeeSurface(
