@@ -6,6 +6,20 @@
 
 ---
 
+## 4.44.0 (2026-12-09)
+
+### 修复：断网冷启动抛「Unhandled Exception: WebSocketChannelException」
+
+- 现场：飞行模式冷启动 App，日志里有一条未捕获的 WebSocket 握手异常。
+- 原因：`web_socket_channel` 3.x 的握手失败不会在 `connect()` 抛出，而是让
+  `channel.ready` 以错误完成；没 await 它就变成未捕获异常。
+- 修法：显式 `await channel.ready`（10 秒超时），失败走既有重连调度，并清掉
+  死连接（取消订阅 + 关 sink + 置空），避免后续写入挂在坏 channel 上。
+- 顺带：`connected` 事件现在只在握手成功后才发出，离线累积的变更不会被误判为
+  已连上。
+
+---
+
 ## 4.43.0 (2026-12-09)
 
 ### 合并上游 #685（第三批，C 批）：周期账单页

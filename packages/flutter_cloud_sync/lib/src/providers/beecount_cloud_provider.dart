@@ -4749,6 +4749,12 @@ class BeeCountCloudRealtimeClient {
       final channel = WebSocketChannel.connect(uri);
       _channel = channel;
 
+      // web_socket_channel 3.x：握手失败不会在 connect() 抛出，而是让 `ready`
+      // 这个 Future 以错误完成 —— 没人 await 它就成了
+      // "Unhandled Exception: WebSocketChannelException"（离线冷启动现场）。
+      // 这里显式等握手完成，失败交给下面的 catch 走正常重连调度。
+      await channel.ready.timeout(const Duration(seconds: 10));
+
       _channelSub = channel.stream.listen(
         _onMessage,
         onDone: _scheduleReconnect,
@@ -4768,6 +4774,15 @@ class BeeCountCloudRealtimeClient {
       // 期间用户改的东西要等下一次交易写入 / PostProcessor.sync() 才推出去。
       _events.add(const BeeCountCloudRealtimeEvent(type: 'connected'));
     } catch (_) {
+      // 握手失败/超时：把这条死连接清掉，避免后续写入挂在坏 channel 上。
+      try {
+        await _channelSub?.cancel();
+      } catch (_) {}
+      _channelSub = null;
+      try {
+        await _channel?.sink.close();
+      } catch (_) {}
+      _channel = null;
       _scheduleReconnect();
     } finally {
       _connecting = false;
