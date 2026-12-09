@@ -2,22 +2,28 @@ import 'package:beecount_ui/beecount_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../l10n/app_localizations.dart';
 import '../../../skins/premium_skins.dart';
 
-String skinPurchaseLabel(
-    BuildContext context, PremiumSkins runtime, PremiumSkinCollection pack) {
-  if (!runtime.salesEnabledForPack(pack.id)) {
+bool canBuySkinPack(PremiumSkins runtime) =>
+    runtime.skins.isNotEmpty &&
+    !runtime.owned &&
+    runtime.price != null &&
+    runtime.canMakePayments &&
+    runtime.salesEnabled &&
+    !runtime.busy;
+
+String skinPurchaseLabel(BuildContext context, PremiumSkins runtime) {
+  if (!runtime.salesEnabled) {
     return skinText(context, '暂未开售', 'Not on sale yet');
   }
-  final price = runtime.priceForPack(pack.id);
+  final price = runtime.price;
   if (price == null) {
     return skinText(context, '商店暂不可用', 'Store unavailable');
   }
   if (!runtime.canMakePayments) {
     return skinText(context, '当前设备限制内购', 'Purchases restricted');
   }
-  return AppLocalizations.of(context).skinUnlockPack(pack.skins.length, price);
+  return skinText(context, '解锁 6 款 · $price', 'Unlock 6 skins · $price');
 }
 
 String skinPurchaseFeedback(
@@ -39,29 +45,27 @@ String skinPurchaseFeedback(
 
 /// Both the collection heading and an unowned preview open the same actions.
 class SkinStoreActions extends ConsumerWidget {
-  const SkinStoreActions(
-      {super.key, required this.pack, this.fromPreview = false});
-
-  final PremiumSkinCollection pack;
+  const SkinStoreActions({super.key, this.fromPreview = false});
 
   final bool fromPreview;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final runtime = ref.watch(premiumSkinsProvider);
+    if (runtime.skins.isEmpty) return const SizedBox.shrink();
     return Wrap(
       spacing: 4,
       children: [
         for (final action in _StoreAction.values)
           TextButton(
             key: ValueKey(
-                'official-${action.name}-${fromPreview ? 'preview' : pack.id}'),
+                'official-${action.name}${fromPreview ? '-preview' : ''}'),
             style: TextButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 7),
                 minimumSize: const Size(44, 44),
                 visualDensity: VisualDensity.standard),
             onPressed: () => showBeeSheet<void>(context,
-                title: action.label(context),
-                child: _StoreActionBody(action, pack)),
+                title: action.label(context), child: _StoreActionBody(action)),
             child: Text(action.label(context),
                 style: const TextStyle(fontSize: 12)),
           ),
@@ -83,10 +87,9 @@ enum _StoreAction {
 enum _StoreStatus { ready, working, success, missing, unavailable }
 
 class _StoreActionBody extends ConsumerStatefulWidget {
-  const _StoreActionBody(this.action, this.pack);
+  const _StoreActionBody(this.action);
 
   final _StoreAction action;
-  final PremiumSkinCollection pack;
 
   @override
   ConsumerState<_StoreActionBody> createState() => _StoreActionBodyState();
@@ -109,7 +112,7 @@ class _StoreActionBodyState extends ConsumerState<_StoreActionBody> {
 
   Future<void> _run() async {
     final runtime = ref.read(premiumSkinsProvider);
-    if (runtime.collections.isEmpty) {
+    if (runtime.skins.isEmpty) {
       setState(() => status = _StoreStatus.unavailable);
       return;
     }
@@ -119,10 +122,7 @@ class _StoreActionBodyState extends ConsumerState<_StoreActionBody> {
       final completed =
           restoring ? await runtime.restore() : await runtime.redeem();
       if (completed) {
-        final found = restoring
-            ? runtime.collections.any((pack) => runtime.ownsPack(pack.id))
-            : runtime.ownsPack(widget.pack.id);
-        result = found ? _StoreStatus.success : _StoreStatus.missing;
+        result = runtime.owned ? _StoreStatus.success : _StoreStatus.missing;
       }
     } catch (_) {
       // The retry/fallback message below also covers native presentation errors.
@@ -130,45 +130,35 @@ class _StoreActionBodyState extends ConsumerState<_StoreActionBody> {
     if (mounted) setState(() => status = result);
   }
 
-  String _message(BuildContext context, PremiumSkins runtime) {
-    final l = AppLocalizations.of(context);
-    final requested = widget.pack.nameOf(context);
-    final separator =
-        Localizations.localeOf(context).languageCode == 'zh' ? '、' : ', ';
-    final owned = runtime.collections
-        .where((pack) => runtime.ownsPack(pack.id))
-        .map((pack) => pack.nameOf(context))
-        .join(separator);
-    return switch (status) {
-      _StoreStatus.ready => l.skinRedeemDetails,
-      _StoreStatus.working => restoring
-          ? skinText(context, '正在查询当前 Apple 账户的购买记录…',
-              'Checking purchases for this Apple Account…')
-          : skinText(
-              context, '正在等待 App Store 兑换结果…', 'Waiting for the App Store…'),
-      _StoreStatus.success => restoring
-          ? [
-              if (owned.isNotEmpty) l.skinRestoreOwned(owned),
-              if (!runtime.ownsPack(widget.pack.id))
-                l.skinRestoreMissingPack(requested),
-            ].join(' ')
-          : skinText(context, '已验证合集权益，可选择皮肤使用。',
-              'Collection access verified. Choose a skin to apply.'),
-      _StoreStatus.missing => restoring
-          ? l.skinRestoreMissingPack(requested)
-          : skinText(context, '兑换成功后会同步权益，也可以从皮肤列表恢复购买。',
-              'After redeeming, access syncs automatically or via Restore Purchases.'),
-      _StoreStatus.unavailable => restoring
-          ? skinText(context, '暂时无法恢复，请稍后重试。',
-              'Could not restore purchases. Try again later.')
-          : skinText(context, '可前往 App Store 的账户页兑换赠送码，再回来恢复购买。',
-              'Redeem in the App Store account page, then return to restore purchases.'),
-    };
-  }
+  String _message(BuildContext context) => switch (status) {
+        _StoreStatus.ready => skinText(
+            context,
+            '使用 App Store 的系统面板输入赠送码，验证通过后会解锁秋日手记。',
+            'Enter the offer code in the App Store sheet to unlock Autumn Journal.'),
+        _StoreStatus.working => restoring
+            ? skinText(context, '正在查询当前 Apple 账户的购买记录…',
+                'Checking purchases for this Apple Account…')
+            : skinText(
+                context, '正在等待 App Store 兑换结果…', 'Waiting for the App Store…'),
+        _StoreStatus.success => restoring
+            ? skinText(context, '已恢复购买，秋日手记的 6 款皮肤可用。',
+                'Purchases restored. All six skins are available.')
+            : skinText(context, '已验证合集权益，可选择皮肤使用。',
+                'Collection access verified. Choose a skin to apply.'),
+        _StoreStatus.missing => restoring
+            ? skinText(context, '未找到购买记录。请用购买时的 Apple 账户重新查询。',
+                'No purchase found. Try again with the purchasing Apple Account.')
+            : skinText(context, '兑换成功后会同步权益，也可以从皮肤列表恢复购买。',
+                'After redeeming, access syncs automatically or via Restore Purchases.'),
+        _StoreStatus.unavailable => restoring
+            ? skinText(context, '暂时无法恢复，请稍后重试。',
+                'Could not restore purchases. Try again later.')
+            : skinText(context, '可前往 App Store 的账户页兑换赠送码，再回来恢复购买。',
+                'Redeem in the App Store account page, then return to restore purchases.'),
+      };
 
   @override
   Widget build(BuildContext context) {
-    final runtime = ref.watch(premiumSkinsProvider);
     final done = status == _StoreStatus.success ||
         (!restoring && status == _StoreStatus.missing);
     final label = done
@@ -188,7 +178,7 @@ class _StoreActionBodyState extends ConsumerState<_StoreActionBody> {
             ),
           Semantics(
             liveRegion: true,
-            child: Text(_message(context, runtime),
+            child: Text(_message(context),
                 key: const ValueKey('official-store-message')),
           ),
           if (status != _StoreStatus.working) ...[

@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
-import '../services/github/github_token_store.dart';
 import '../services/system/logger_service.dart';
 
 /// GitHub Star 数量 Provider
@@ -27,21 +26,11 @@ final githubStarCountProvider = FutureProvider<int>((ref) async {
     }
   }
 
-  // 从GitHub API获取（优先携带本机已配置的 GitHub Token 解除 60/h 限流）
+  // 从GitHub API获取
   try {
-    final markedInvalid = await GitHubTokenStore.isTokenMarkedInvalid();
-    final token = markedInvalid ? null : await GitHubTokenStore.getToken();
-    final uri = Uri.parse('https://api.github.com/repos/TNT-Likely/BeeCount');
-    var response = await http
-        .get(uri, headers: GitHubTokenStore.buildHeaders(token: token))
+    final response = await http
+        .get(Uri.parse('https://api.github.com/repos/TNT-Likely/BeeCount'))
         .timeout(const Duration(seconds: 5));
-
-    if (response.statusCode == 401 && token != null) {
-      await GitHubTokenStore.markTokenInvalid(true);
-      response = await http
-          .get(uri, headers: GitHubTokenStore.buildHeaders())
-          .timeout(const Duration(seconds: 5));
-    }
 
     if (response.statusCode == 200) {
       final data = jsonDecode(response.body);

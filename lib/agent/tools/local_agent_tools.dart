@@ -568,7 +568,9 @@ final class BeeCountLocalAgentToolGateway implements LocalAgentToolGateway {
           ledgerId: ledgerId,
           billingTypes: [TagSeedService.billingTypeAi],
           l10n: l10n,
-          requestCategoryChoice: true,
+          // 定制：不把「父分类下有多个子类」抛回对话让用户选。分类匹配会自己
+          // 进子树按备注挑，挑不出来就落未分类，用户在明细里一眼看出要手选。
+          requestCategoryChoice: false,
           sourceText: text,
           atomicBill: (save) => _database.transaction(save));
       if (original != null && result.success) {

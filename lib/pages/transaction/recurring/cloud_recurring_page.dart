@@ -17,6 +17,7 @@ import '../../shared/scaffold/widgets/page_scaffold.dart';
 import '../../shared/selectors/ledger_selector_dialog.dart';
 import 'cloud_rule_editor.dart';
 import 'bindings/recurring_editor_controls.dart';
+import '../../../services/billing/post_processor.dart';
 import '../../../services/data/recurring_transaction_service.dart';
 
 final _storedCloudDraftsProvider = FutureProvider.autoDispose
@@ -161,6 +162,110 @@ class _CloudRecurringPageState extends ConsumerState<CloudRecurringPage>
     await sync.pull(local.ledgerId.toString());
   }
 
+  /// 创建入口分流。
+  ///
+  /// 离线（页面读的是缓存 `book.offline`）→ 直接建**本机规则**：写本地表、
+  /// cloudRuleId 为空，联网后由 SyncEngine 自动交接。
+  /// 在线 → 走 Cloud 编辑器（带草稿机制，草稿由用户再次打开时提交）。
+  ///
+  /// 现场教训：离线时点「+」走的是 Cloud 编辑器，存成"本机草稿·待提交"，
+  /// 而草稿不参与自动交接，看起来就是"规则建了但永远不交接"。
+  void _createRule(CloudRuleBook book) {
+    if (book.offline) {
+      unawaited(createLocalRule());
+    } else {
+      unawaited(edit(book));
+    }
+  }
+
+  DateTime? _lastHandoffAttempt;
+
+  /// 立即触发一次同步：SyncEngine 会在推送前先做周期规则交接
+  /// （`_adoptBeforeUpload`），所以"同步"就是"交接"。
+  Future<void> _handoffNow() async {
+    if (busy) return;
+    _lastHandoffAttempt = DateTime.now();
+    await run(() => PostProcessor.sync(ref, ledgerId: ledgerId));
+  }
+
+  /// 页面打开/刷新时补交一次：断网建的规则没有本地变更记录，
+  /// 不主动推一次就永远等不到 `_adoptBeforeUpload`。10 秒节流防重入。
+  void _maybeHandoff(List<RecurringTransaction> pending) {
+    if (busy || pending.every((r) => r.cloudHandoffIssue != null)) return;
+    final now = DateTime.now();
+    final last = _lastHandoffAttempt;
+    if (last != null && now.difference(last) < const Duration(seconds: 10)) {
+      return;
+    }
+    _lastHandoffAttempt = now;
+    unawaited(PostProcessor.sync(ref, ledgerId: ledgerId));
+  }
+
+  /// 断网时也能建/改规则：直接开本机的规则表单，写完存本地表。
+  /// 这类规则 cloudRuleId 为空，联网后由 SyncEngine 自动交接给 Cloud
+  /// （见 sync_engine_recurring.dart 的 _adoptLocalRules），交接前本机不生成流水。
+  Future<void> createLocalRule([RecurringTransaction? rule]) async {
+    final changed = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute<bool>(
+            builder: (_) => RecurringEditorControls(recurring: rule)));
+    if (!mounted) return;
+    // 表单里可以换账本，所以把当前账本和总列表一起刷新。
+    ref.invalidate(pendingRecurringProvider(ledgerId));
+    ref.invalidate(allRecurringTransactionsProvider);
+    if (changed == true) {
+      refresh();
+      // 若此刻其实已经能连上 Cloud，立刻尝试交接，不必等下一次恢复事件。
+      unawaited(PostProcessor.sync(ref, ledgerId: ledgerId));
+    }
+  }
+
+  /// Cloud 读不到时的兜底页：说明原因 + 本机规则列表 + 新建入口 + 重试。
+  /// 服务端明确拒绝（RecurringRuleException：版本太旧、规则冲突等）不算断网，
+  /// 不给「本机建规则」这个出口，避免交出永远交接不了的本机规则。
+  Widget _unreachableBody(
+      AppLocalizations l, Object error, List<RecurringTransaction> local) {
+    final rejected = error is RecurringRuleException;
+    return ListView(padding: const EdgeInsets.all(17), children: [
+      BeeRecurringUsageNotice(
+          title: rejected
+              ? cloudRuleError(context, error)
+              : l.cloudRecurringOfflineTitle,
+          description: rejected
+              ? cloudRuleError(context, error)
+              : l.cloudRecurringOfflineHint),
+      if (local.isNotEmpty) ...[
+        Padding(
+            padding: const EdgeInsets.only(top: 20, bottom: 6),
+            child: Text(l.cloudRecurringPending,
+                style: Theme.of(context).textTheme.titleSmall)),
+        for (final rule in local)
+          ListTile(
+              title: Text(rule.note ??
+                  (rule.type == 'transfer'
+                      ? l.transferTitle
+                      : rule.type == 'income'
+                          ? l.categoryIncome
+                          : l.categoryExpense)),
+              subtitle: Text('${rule.amount} · ${ruleDate(rule.startDate)}'),
+              trailing: Text(l.cloudRecurringWaiting,
+                  style: Theme.of(context).textTheme.bodySmall),
+              onTap: busy ? null : () => createLocalRule(rule)),
+      ],
+      if (!rejected) ...[
+        const SizedBox(height: 20),
+        BeeButton(
+            label: l.cloudRecurringCreateLocal,
+            icon: const BeeLineIcon('Plus'),
+            onPressed: busy ? null : createLocalRule),
+      ],
+      Align(
+          alignment: Alignment.center,
+          child:
+              TextButton(onPressed: refresh, child: Text(l.v4RecordingRetry))),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -182,15 +287,21 @@ class _CloudRecurringPageState extends ConsumerState<CloudRecurringPage>
         .where((r) =>
             r.cloudHandoffScope == null || r.cloudHandoffScope == book?.scope)
         .toList();
+    if (old.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _maybeHandoff(old);
+      });
+    }
     Widget buildBody() {
       if (book == null) {
         return data.when(
           skipLoadingOnReload: true,
           loading: () => const Align(
               alignment: Alignment.topCenter, child: LinearProgressIndicator()),
-          error: (e, _) => BeeEmptyState(
-              title: cloudRuleError(context, e),
-              action: BeeButton(label: l.v4RecordingRetry, onPressed: refresh)),
+          // 定制：读不到 Cloud 时不能只给「重试」。断网是要能继续建规则记账的，
+          // 这里走本机兜底页（本机规则列表 + 新建入口）；服务端明确拒绝
+          // （RecurringRuleException）不算断网，内部会隐藏新建入口。
+          error: (e, _) => _unreachableBody(l, e, old),
           data: (_) => const SizedBox.shrink(),
         );
       }
@@ -249,8 +360,11 @@ class _CloudRecurringPageState extends ConsumerState<CloudRecurringPage>
                   l.cloudRecurringInvalid,
               ].join('\n')),
               trailing: local.cloudHandoffIssue == null
-                  ? Text(l.cloudRecurringWaiting,
-                      style: Theme.of(context).textTheme.bodySmall)
+                  // 断网期间建的规则不会因为"没有本地变更"而自动推送，
+                  // 给它一个显式出口，免得一直卡在"等待同步"。
+                  ? TextButton(
+                      onPressed: busy ? null : _handoffNow,
+                      child: Text(l.cloudRecurringSyncNow))
                   : TextButton(
                       onPressed:
                           busy || activeBook.offline || !activeBook.canCreate
@@ -263,7 +377,7 @@ class _CloudRecurringPageState extends ConsumerState<CloudRecurringPage>
               action: activeBook.canCreate
                   ? BeeButton(
                       label: l.recurringTransactionAdd,
-                      onPressed: () => edit(activeBook))
+                      onPressed: () => _createRule(activeBook))
                   : null),
         for (final row in activeBook.rules)
           Padding(
@@ -334,7 +448,7 @@ class _CloudRecurringPageState extends ConsumerState<CloudRecurringPage>
                 label: l.recurringTransactionAdd,
                 icon: const BeeLineIcon('Plus'),
                 onPressed: book != null && book.canCreate && !busy
-                    ? () => edit(book)
+                    ? () => _createRule(book)
                     : null),
           ]),
       Expanded(child: buildBody())

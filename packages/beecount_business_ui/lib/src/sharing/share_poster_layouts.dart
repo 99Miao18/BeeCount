@@ -15,10 +15,8 @@ class BeeProfileSharePoster extends StatelessWidget {
       required this.daysCaption,
       required this.metrics,
       required this.journey,
-      required this.description,
-      this.communityMark});
+      required this.description});
   final Widget header, footer, avatar;
-  final Widget? communityMark;
   final Color accent;
   final String title, eyebrow, days, daysCaption, journey, description;
   final List<BeePosterMetric> metrics;
@@ -79,24 +77,12 @@ class BeeProfileSharePoster extends StatelessWidget {
         const SizedBox(height: 31),
         const BeePaperRule(),
         const SizedBox(height: 32),
-        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                Text(journey,
-                    style: const TextStyle(
-                        fontSize: 28, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 14),
-                Text(description,
-                    style: const TextStyle(
-                        fontSize: 21, height: 1.85, color: BeePaper.muted)),
-              ])),
-          if (communityMark != null) ...[
-            const SizedBox(width: 20),
-            communityMark!,
-          ]
-        ]),
+        Text(journey,
+            style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 14),
+        Text(description,
+            style: const TextStyle(
+                fontSize: 21, height: 1.85, color: BeePaper.muted)),
         const Spacer(),
         const SizedBox(height: 36),
         footer
@@ -119,10 +105,8 @@ class BeeAppSharePoster extends StatelessWidget {
       required this.features,
       required this.qr,
       required this.invitation,
-      required this.tags,
-      this.communityMark});
+      required this.tags});
   final Widget header, footer, qr;
-  final Widget? communityMark;
   final String title, invitation;
   final Color accent;
   final List<BeePromoFeature> features;
@@ -207,11 +191,7 @@ class BeeAppSharePoster extends StatelessWidget {
                   ]))
             ])),
         const Spacer(),
-        if (communityMark != null) ...[
-          const SizedBox(height: 20),
-          Align(alignment: Alignment.centerRight, child: communityMark!),
-        ],
-        const SizedBox(height: 28),
+        const SizedBox(height: 42),
         footer
       ]);
 }
@@ -236,10 +216,9 @@ class BeeFinancialSharePoster extends StatelessWidget {
       this.description,
       this.period,
       this.titleIcon,
-      this.year = false,
-      this.communityMark});
+      this.year = false});
   final Widget header, footer;
-  final Widget? titleIcon, communityMark;
+  final Widget? titleIcon;
   final String title,
       subtitle,
       expenseLabel,
@@ -315,20 +294,11 @@ class BeeFinancialSharePoster extends StatelessWidget {
                   accent: accent,
                   emptyLabel: emptyLabel))
         ]),
-        if (description != null || communityMark != null) ...[
+        if (description != null) ...[
           const SizedBox(height: 18),
-          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Expanded(
-                child: description != null
-                    ? Text(description!,
-                        style: const TextStyle(
-                            fontSize: 20, height: 1.8, color: BeePaper.muted))
-                    : const SizedBox.shrink()),
-            if (communityMark != null) ...[
-              const SizedBox(width: 20),
-              communityMark!,
-            ]
-          ]),
+          Text(description!,
+              style: const TextStyle(
+                  fontSize: 20, height: 1.8, color: BeePaper.muted))
         ],
         const Spacer(),
         const SizedBox(height: 34),

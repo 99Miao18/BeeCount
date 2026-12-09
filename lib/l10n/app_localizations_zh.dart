@@ -9,68 +9,6 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
-  String agentQueryFlowCount(int count, String flow) {
-    return '$count 笔$flow';
-  }
-
-  @override
-  String agentQueryOpenBills(String countLabel) {
-    return '查看 $countLabel';
-  }
-
-  @override
-  String get agentQueryIncomeAndExpense => '收支';
-
-  @override
-  String agentQueryTotalByDate(String date, String flow) {
-    return '截至$date，本月$flow';
-  }
-
-  @override
-  String get agentQueryBasis => '查账依据';
-
-  @override
-  String agentQueryReading(String scope) {
-    return '正在查$scope';
-  }
-
-  @override
-  String agentQueryThisMonthFlow(String flow) {
-    return '本月$flow';
-  }
-
-  @override
-  String agentQueryReady(String countLabel) {
-    return '已查 $countLabel，整理中';
-  }
-
-  @override
-  String get agentQueryReadyPrivate => '已查到结果，整理中';
-
-  @override
-  String agentQueryBasisRange(String start, String end) {
-    return '$start 至 $end';
-  }
-
-  @override
-  String get agentQueryStatsExcluded => '排除内部转账及不计收支的账单';
-
-  @override
-  String get agentQueryStatsIncluded => '含标为不计收支的账单，排除内部转账';
-
-  @override
-  String get agentQueryRetained => '文字解读已中断，查账结果已保留';
-
-  @override
-  String get agentQueryResume => '继续解读';
-
-  @override
-  String get agentQueryRetry => '重新查账';
-
-  @override
-  String get agentQueryReadFailed => '账本查询未完成';
-
-  @override
   String get agentEvidenceScope => '查询范围';
 
   @override
@@ -620,21 +558,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get widgetToday => '今日';
 
   @override
-  String get widgetFrequentCategories => '常用分类';
-
-  @override
-  String get widgetNoFrequentCategories => '暂无常用分类';
-
-  @override
-  String get widgetAccountBalances => '账户余额';
-
-  @override
-  String get widgetSpendingShare => '支出占比';
-
-  @override
-  String get widgetAddExpense => '记一笔';
-
-  @override
   String get widgetQuickAddLabel => '记一笔';
 
   @override
@@ -1111,6 +1034,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get categoryIconGroupOtherIncome => '其他收入';
+
+  @override
+  String get categoryIconGroupColorful => '彩色';
+
+  @override
+  String get categoryIconGroupColorful => '彩色';
 
   @override
   String get categoryGenerateDefault => '生成默认分类';
@@ -1990,7 +1919,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String mineDownloadResult(Object inserted) {
-    return '新增 $inserted 笔账单';
+    return '导入：$inserted 条';
   }
 
   @override
@@ -2090,27 +2019,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mineFeedbackSubtitle => '提交问题或建议';
-
-  @override
-  String get feedbackChooseType => '选择反馈类型';
-
-  @override
-  String get feedbackBug => 'Bug 报告';
-
-  @override
-  String get feedbackQuestion => '使用问题';
-
-  @override
-  String get feedbackFeature => '功能请求';
-
-  @override
-  String get feedbackBugHint => '报告崩溃、报错或异常结果';
-
-  @override
-  String get feedbackQuestionHint => '询问现有功能的使用方法';
-
-  @override
-  String get feedbackFeatureHint => '提出新功能或改进建议';
 
   @override
   String get mineHelp => '使用帮助';
@@ -4493,7 +4401,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get widgetGalleryQuickAddTitle => '快速记账';
 
   @override
-  String get widgetGalleryQuickAddDesc => '查看常用分类，轻点卡片记一笔支出。';
+  String get widgetGalleryQuickAddDesc => '常用分类一键速记';
 
   @override
   String get widgetGalleryBudgetDesc => '预算进度实时掌握';
@@ -4538,7 +4446,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get iosWidgetStep3 => '搜索并选择\"蜜蜂记账\"';
 
   @override
-  String get iosWidgetStep4 => '选择所需尺寸，将小组件添加到主屏幕';
+  String get iosWidgetStep4 => '选择中型小组件，添加到主屏幕';
 
   @override
   String get androidWidgetStep1 => '长按主屏幕空白区域';
@@ -4556,13 +4464,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aboutWidget => '关于小组件';
 
   @override
-  String get widgetDescription => '小组件显示最近一次更新的账本数据。语言和外观设为跟随系统时，可以在桌面直接切换。';
+  String get widgetDescription => '小组件会自动同步显示今日和本月的收支数据，每30分钟自动刷新一次。打开应用后会立即更新数据。';
 
   @override
   String get widgetQuickEntryTitle => '快捷记账';
 
   @override
-  String get widgetQuickEntryDesc => '轻点中号「收支速览」左侧记支出，右侧记收入。「快速记账」整张卡都可以点按。转账可通过快捷指令打开 beecount://new?type=transfer。';
+  String get widgetQuickEntryDesc => '点击小组件左侧区域可快速新建支出，点击右侧区域可快速新建收入。也可通过快捷指令使用 beecount://new?type=transfer 快速发起转账。';
 
   @override
   String get appName => '蜜蜂记账';
@@ -5267,69 +5175,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get logCenterCopied => '已复制到剪贴板';
 
   @override
-  String get logCenterErrors => '错误';
-
-  @override
-  String get logCenterNoErrors => '暂无错误日志';
-
-  @override
-  String logCenterOtherLogs(int count) {
-    return '还有 $count 条其他级别的日志';
-  }
-
-  @override
-  String get logCenterNoMatches => '没有符合筛选条件的日志';
-
-  @override
-  String get logCenterViewAll => '查看全部日志';
-
-  @override
-  String logCenterSearchAll(int count) {
-    return '在全部日志中搜索（$count）';
-  }
-
-  @override
-  String get logCenterResetFilters => '清除筛选，查看全部';
-
-  @override
-  String get logShareTitle => '分享日志';
-
-  @override
-  String logShareScope(int count) {
-    return '将分享全部 $count 条日志原文。';
-  }
-
-  @override
-  String get logShareOriginalHint => '原文可能包含邮箱、账单内容或服务地址。';
-
-  @override
-  String get logSharePreview => '文件预览';
-
-  @override
-  String get logShareFullscreen => '全屏';
-
-  @override
-  String get logShareSend => '分享 TXT 文件';
-
-  @override
-  String get logSharePreparing => '正在准备文件…';
-
-  @override
-  String get logShareLoadFailed => '未能生成日志文件。';
-
-  @override
-  String get logShareFailed => '系统分享未打开。可以重试或保存这份文件。';
-
-  @override
-  String get logShareSaveFile => '保存文件';
-
-  @override
-  String get logShareSaveFailed => '保存失败，可以重试。';
-
-  @override
-  String get logShareSubject => 'BeeCount 运行日志';
-
-  @override
   String get configImportExportTitle => '配置导入导出';
 
   @override
@@ -5505,7 +5350,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String ledgersConflictDownloadSuccess(int inserted) {
-    return '下载完成，新增 $inserted 笔账单';
+    return '下载成功，已合并 $inserted 笔账单';
   }
 
   @override
@@ -5714,7 +5559,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aiChatClearHistoryDialogTitle => '清除对话历史';
 
   @override
-  String get aiChatClearHistoryDialogContent => '清空后将移除这段聊天记录，已记下的账单会保留。';
+  String get aiChatClearHistoryDialogContent => '确定要清除所有对话记录吗?此操作不可恢复。';
 
   @override
   String get aiChatInputHint => '例如: 买了杯咖啡35块';
@@ -5821,11 +5666,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get agentRecordIncomplete => '未识别到完整的记账信息，请补充金额和用途后重试。';
-
-  @override
-  String agentRecordChooseSubcategory(String parent, String choices) {
-    return '这次还没记账。请在原记账内容里加上「$parent」下的一个子分类，再发给我。可选分类有 $choices。';
-  }
 
   @override
   String agentRecordCreated(int count) {
@@ -7306,16 +7146,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get budgetSetupAction => '去设置';
 
   @override
-  String cloudSyncPushConflicts(int count) {
-    return '发现 $count 项版本冲突。';
-  }
-
-  @override
-  String cloudSyncPushUnconfirmed(int count) {
-    return '$count 项变更尚未得到确认，已保留待传。';
-  }
-
-  @override
   String get syncHealthTitle => '同步状态';
 
   @override
@@ -7388,11 +7218,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get syncHealthRowUnpushed => '未推送变更';
-
-  @override
-  String syncHealthRecentConflicts(int count) {
-    return '过去 7 天有 $count 项本地更改因版本冲突未被云端接受。';
-  }
 
   @override
   String syncHealthValue(int local, int remote) {
@@ -8945,7 +8770,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get v4RecordingCalculationHint => '支持 + − × ÷ 四则运算';
 
   @override
-  String get v4RecordingSaveNext => '再记一笔';
+  String get v4RecordingSaveNext => '保存并再记一笔';
 
   @override
   String get v4RecordingClearAmount => '清空金额';
@@ -9786,6 +9611,67 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String transactionMoveRemapCleared(int cleared) {
+    return '其中 $cleared 笔在目标账本没有同名分类，已置为未分类';
+  }
+  @override
+  String get projectTitle => '项目';
+
+  String get projectSubtitle => '按项目归集花销';
+
+  String get projectEmptyTitle => '还没有项目';
+
+  String get projectEmptySubtitle => '一次旅行、一件工程的账单可以单独归到一个项目里';
+
+  String get projectCreateTitle => '新建项目';
+
+  String get projectEditTitle => '编辑项目';
+
+  String get projectNameLabel => '项目名称';
+
+  String get projectNameHint => '例如：云南之行';
+
+  String get projectNameRequired => '请填写项目名称';
+
+  String get projectCreateSuccess => '项目已创建';
+
+  String get projectUpdateSuccess => '项目已更新';
+
+  String get projectDeleteConfirmTitle => '删除项目';
+
+  String projectDeleteConfirmMessage(String name) {
+    return '「${name}」会被删除，项目里的账单会保留，只去掉项目归属。';
+  }
+
+  String get projectForeignNotice => '含外币账单，金额按交易币种原值合计';
+
+  @override
+  String get projectPickTitle => '选择项目';
+
+  @override
+  String get projectClearSelection => '不归入项目';
+
+  @override
+  String get projectSectionActive => '进行中';
+
+  @override
+  String get projectSectionEnded => '已结束';
+
+  @override
+  String projectDays(int days) {
+    return '$days 天';
+  }
+
+  @override
+  String get projectAll => '全部项目';
+
+  @override
+  String get projectEndedHint => '最后一笔超过 30 天自动归到这里，不用手动结束';
+
+  @override
+  String get projectScopeHint => '项目按账本隔离：切到别的账本，只显示那个账本的项目';
+
+  @override
   String get transactionMoveChanged => '账本或所选账单已变更，请刷新后重新选择。';
 
   @override
@@ -9877,1180 +9763,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get cloudRecurringSyncFirst => '请先完成账本同步再交接。';
-
-  @override
-  String get aiChatNavigation => '对话操作';
-
-  @override
-  String get aiChatNew => '新对话';
-
-  @override
-  String get aiChatHistory => '历史对话';
-
-  @override
-  String get aiChatNoHistory => '这个账本还没有历史对话。';
-
-  @override
-  String get aiChatPermissionsDepth => '权限与执行深度';
-
-  @override
-  String get aiChatClearCurrent => '清空这段对话';
-
-  @override
-  String get aiChatAnswerActions => '回答操作';
-
-  @override
-  String get aiChatCopyAnswer => '复制回答';
-
-  @override
-  String get aiChatAskAgain => '再问一次';
-
-  @override
-  String get aiChatRepeatQuery => '按相同条件重新查询';
-
-  @override
-  String aiChatCheckedCount(int count) {
-    return '已查账 $count 项';
-  }
-
-  @override
-  String get aiChatQueryProcess => '执行过程';
-
-  @override
-  String get aiChatWriteAccess => '记账授权';
-
-  @override
-  String get aiChatWriteQuestion => '把这笔写入账本？';
-
-  @override
-  String get aiChatConfirmWrite => '确认记账';
-
-  @override
-  String get aiChatWriteCancelled => '已取消，这笔没有记入账本。';
-
-  @override
-  String get aiChatInterrupted => '回答中断';
-
-  @override
-  String get aiChatStopped => '已停止回答';
-
-  @override
-  String get aiChatHiddenMessage => '隐私模式已隐藏消息内容';
-
-  @override
-  String get aiChatReceiptView => '查看这笔账单';
-
-  @override
-  String get aiChatReplyDetails => '展开完整回答';
-
-  @override
-  String get agentAnswerIncomeExpense => '收支结余';
-
-  @override
-  String agentAnswerMonthBalance(String month) {
-    return '$month结余';
-  }
-
-  @override
-  String get agentAnswerAccountBreakdown => '分账户支出';
-
-  @override
-  String get agentAnswerLowerExpense => '比上期少支出';
-
-  @override
-  String get agentAnswerHigherExpense => '比上期多支出';
-
-  @override
-  String get agentAnswerEqualExpense => '与上期支出持平';
-
-  @override
-  String get agentAnswerUnassignedAccount => '未指定账户';
-
-  @override
-  String agentAnswerTransferNote(int count) {
-    return '收支已排除 $count 笔内部转账。';
-  }
-
-  @override
-  String get agentAnswerFrozenBill => '回答时的账单';
-
-  @override
-  String get agentAnswerCurrentBill => '查看当前账单';
-
-  @override
-  String get agentAnswerBillChanged => '这笔账单在回答后有修改。';
-
-  @override
-  String get agentAnswerBillGone => '原账单已不在此账本，这里保留回答时的记录。';
-
-  @override
-  String get agentAnswerCurrentAmount => '当前金额';
-
-  @override
-  String get agentAnswerCurrentAccount => '当前账户';
-
-  @override
-  String get agentAnswerLegacyEvidence => '这条旧回复仅保存了查询条件，可按这些条件查看当前账单。';
-
-  @override
-  String get agentAnswerLookupCurrent => '查询当前账单';
-
-  @override
-  String get agentAnswerCurrentResults => '按原条件查到的当前账单';
-
-  @override
-  String get agentAnswerSnapshotUnavailable => '无法读取回答时保存的明细。';
-
-  @override
-  String get aiChatStartTitle => '想从哪笔账聊起？';
-
-  @override
-  String get aiChatStartExpense => '本期累计支出';
-
-  @override
-  String aiChatStartExpenseCount(int count) {
-    return '$count 笔支出';
-  }
-
-  @override
-  String get aiChatStartTrend => '支出走势';
-
-  @override
-  String get aiChatStartReview => '复盘这段收支';
-
-  @override
-  String aiChatStartReviewPrompt(String start, String end) {
-    return '请复盘这个账本从 $start 到 $end 的收支（含首尾两天）。';
-  }
-
-  @override
-  String get aiChatStartTopics => '也可以这样问';
-
-  @override
-  String get aiChatStartFood => '餐饮主要花在哪些账户？';
-
-  @override
-  String aiChatStartFoodPrompt(String start, String end) {
-    return '从 $start 到 $end（含首尾两天），餐饮主要花在哪些账户？分别花了多少？';
-  }
-
-  @override
-  String get aiChatStartCompare => '比上期同期多花了多少？';
-
-  @override
-  String aiChatStartComparePrompt(String start, String end) {
-    return '请比较这个账本从 $start 到 $end（含首尾两天）和上个账期同期的支出。';
-  }
-
-  @override
-  String get aiChatStartShopping => '这段时间购物花了多少？';
-
-  @override
-  String aiChatStartShoppingPrompt(String start, String end) {
-    return '从 $start 到 $end（含首尾两天），购物一共花了多少？';
-  }
-
-  @override
-  String get aiChatStartRecord => '记一笔午餐';
-
-  @override
-  String get aiChatStartRecordDraft => '记一笔午餐，金额是';
-
-  @override
-  String get aiChatStartNoBills => '从第一笔开始';
-
-  @override
-  String get aiChatStartNoBillsDetail => '这个账本还没有流水。告诉我金额和用途，确认后就能记下第一笔。';
-
-  @override
-  String get aiChatStartNoModel => '先选一个文本模型';
-
-  @override
-  String get aiChatStartNoModelDetail => '连接文本服务后，AI 助手就能理解你的问题并调用账本工具。';
-
-  @override
-  String get aiChatStartModelSettings => '打开 AI 服务设置';
-
-  @override
-  String get aiChatStartLoadError => '账本概览未能加载';
-
-  @override
-  String get aiChatStartLoading => '正在读取账本…';
-
-  @override
-  String get aiChatStartQuickActions => '快捷操作';
-
-  @override
-  String get aiChatComposerHint => '问账本，或记一笔…';
-
-  @override
-  String get aiChatRetryAnswer => '重试';
-
-  @override
-  String get aiChatPreviousPeriod => '上个月呢？';
-
-  @override
-  String get aiChatDiningAccounts => '餐饮按账户看';
-
-  @override
-  String agentAnswerSnapshotLimit(int saved, int total) {
-    return '共匹配 $total 笔，已保存回答时最近 $saved 笔的明细。';
-  }
-
-  @override
-  String get aiChatComposerUnconfigured => '配置文本模型后可提问';
-
-  @override
-  String get aiChatAssistantName => 'AI 助手';
-
-  @override
-  String skinCollectionCount(int count) {
-    return '$count 款合集';
-  }
-
-  @override
-  String skinOwnedCollectionCount(int count) {
-    return '已购 · $count 款';
-  }
-
-  @override
-  String skinUnlockPack(int count, String price) {
-    return '解锁 $count 款 · $price';
-  }
-
-  @override
-  String skinRestoreOwned(String names) {
-    return '已恢复购买，可用合集为「$names」。';
-  }
-
-  @override
-  String skinRestoreMissingPack(String name) {
-    return '未找到「$name」的购买记录。请用购买时的 Apple 账户重新查询。';
-  }
-
-  @override
-  String get skinRedeemDetails => '在 App Store 的系统面板输入赠送码，可解锁该码对应的皮肤合集。';
-
-  @override
-  String get skinPreviewExpand => '全屏试穿';
-
-  @override
-  String get skinPreviewLedger => '示例账本';
-
-  @override
-  String get skinPreviewLight => '浅色';
-
-  @override
-  String get skinPreviewDark => '深色';
-
-  @override
-  String get skinPreviewLunch => '午餐';
-
-  @override
-  String get skinPreviewMetro => '地铁';
-
-  @override
-  String get skinPreviewCoffee => '咖啡';
-
-  @override
-  String get skinPreviewIncome => '兼职收入';
-
-  @override
-  String get cloudVersionRecommendCloudTitle => '建议升级 BeeCount Cloud';
-
-  @override
-  String get cloudVersionRequireCloudTitle => '请先升级 BeeCount Cloud';
-
-  @override
-  String get cloudVersionRecommendAppTitle => '建议更新 BeeCount App';
-
-  @override
-  String get cloudVersionRequireAppTitle => '请先更新 BeeCount App';
-
-  @override
-  String get cloudVersionHomePauseCloudTitle => '云同步已暂停 · 请升级 Cloud';
-
-  @override
-  String get cloudVersionHomePauseAppTitle => '云同步已暂停 · 请更新 App';
-
-  @override
-  String cloudVersionRecommendCloudDesc(String target) {
-    return '当前 Cloud 低于本版 App 推荐版本（v$target+），部分新功能或同步体验可能不可用，建议升级服务端。';
-  }
-
-  @override
-  String cloudVersionRequireCloudDesc(String target) {
-    return '当前 Cloud 低于最低要求（v$target+），为避免同步异常已暂停云同步。本地记账不受影响，升级服务端后点击重新检测即可恢复。';
-  }
-
-  @override
-  String cloudVersionRecommendAppDesc(String target) {
-    return '服务端已升级到较新版本，建议更新 App 至 v$target+ 以获得完整配套体验。';
-  }
-
-  @override
-  String cloudVersionRequireAppDesc(String server, String target) {
-    return '服务端 Cloud v$server 要求 App v$target+，当前已暂停云同步。本地记账不受影响，更新 App 后即可恢复。';
-  }
-
-  @override
-  String cloudVersionHomeRecommendCloudDesc(String server, String target) {
-    return '当前服务端为 v$server，升级至 v$target+ 可匹配新版 App。';
-  }
-
-  @override
-  String cloudVersionHomePauseCloudDesc(String server, String target) {
-    return '当前 Cloud v$server 低于最低要求 v$target。本地记账不受影响，升级后将自动恢复同步。';
-  }
-
-  @override
-  String cloudVersionHomeRecommendAppDesc(String server, String target) {
-    return '服务端已升级至 v$server，建议更新 App 至 v$target+。';
-  }
-
-  @override
-  String cloudVersionHomePauseAppDesc(String server, String target) {
-    return '服务端 Cloud v$server 需要 App v$target+。本地记账不受影响，更新后将自动恢复同步。';
-  }
-
-  @override
-  String cloudVersionChipMinCloud(String version) {
-    return '最低 Cloud v$version+';
-  }
-
-  @override
-  String cloudVersionChipRecCloud(String version) {
-    return '推荐 Cloud v$version+';
-  }
-
-  @override
-  String cloudVersionChipMinApp(String version) {
-    return '最低 App v$version+';
-  }
-
-  @override
-  String cloudVersionChipRecApp(String version) {
-    return '推荐 App v$version+';
-  }
-
-  @override
-  String get cloudVersionRecheckAction => '重新检测';
-
-  @override
-  String get cloudVersionUpgradeGuideAction => '查看升级说明';
-
-  @override
-  String get cloudVersionGoUpdateAction => '前往更新';
-
-  @override
-  String get cloudVersionViewAction => '去查看';
-
-  @override
-  String get cloudVersionDismissAction => '知道了';
-
-  @override
-  String get cloudVersionUseOfflineAction => '先离线记账';
-
-  @override
-  String get cloudVersionBadgeRecommend => '建议升级';
-
-  @override
-  String get cloudVersionBadgeOutdated => '版本过低';
-
-  @override
-  String get cloudVersionBadgeUpdateApp => '建议更新 App';
-
-  @override
-  String get cloudVersionSyncPausedCloud => '同步已暂停 · 请升级 Cloud';
-
-  @override
-  String get cloudVersionSyncPausedApp => '同步已暂停 · 请更新 App';
-
-  @override
-  String get cloudVersionMatchedShort => '版本已匹配';
-
-  @override
-  String cloudVersionRecheckMatched(String version) {
-    return '已检测到 Cloud v$version，版本已匹配';
-  }
-
-  @override
-  String get cloudVersionRecheckStillMismatch => '版本仍不匹配，请完成升级后再试';
-
-  @override
-  String get cloudVersionRecheckFailed => '暂时无法连接服务端，请检查网络后重试';
-
-  @override
-  String cloudTestSuccessVersionMatched(String version) {
-    return '连接成功 · BeeCount Cloud v$version（与当前 App 版本已匹配）';
-  }
-
-  @override
-  String cloudTestVersionRecommendCloud(String version, String target) {
-    return '连接成功（BeeCount Cloud v$version），但低于推荐版本 v$target，建议先升级服务端。仍可保存并继续使用。';
-  }
-
-  @override
-  String cloudTestVersionRequireCloud(String version, String target) {
-    return '已连通 BeeCount Cloud v$version，但低于本版 App 最低要求 v$target。请先升级服务端再开启同步。';
-  }
-
-  @override
-  String cloudTestVersionRecommendApp(String version, String target) {
-    return '连接成功（BeeCount Cloud v$version），服务端推荐搭配 App v$target+，建议稍后更新应用。';
-  }
-
-  @override
-  String cloudTestVersionRequireApp(String version, String target) {
-    return '已连通 BeeCount Cloud v$version，但服务端最低要求 App v$target。请先更新 App 后再同步。';
-  }
-
-  @override
-  String get accountsEmptyTitle => '开始管理你的资产与负债';
-
-  @override
-  String get accountsEmptyDescription => '添加常用账户后，即可自动汇总净资产、追踪余额趋势与多币种分布。';
-
-  @override
-  String get accountsEmptyAction => '添加第一个账户';
-
-  @override
-  String get headerSkinGroupCommunity => '社区荣誉典藏';
-
-  @override
-  String get headerSkinCommunityWoodblockLamp => '青灯刻木';
-
-  @override
-  String get headerSkinCommunityHoneyJar => '松间采蜜';
-
-  @override
-  String get headerSkinCommunityStarlitHive => '星野归巢';
-
-  @override
-  String get githubCommunityTitle => 'GitHub 社区';
-
-  @override
-  String get githubRateLimitUpdateHint => 'GitHub 匿名请求已达速率上限（60 次/小时）。配置只读 GitHub Token 可提升至 5,000 次/小时。';
-
-  @override
-  String get githubConfigureTokenAction => '配置 Token';
-
-  @override
-  String get githubAboutEntrySubtitleWithUpdate => '配置只读 Token 解除更新限流，并查看社区贡献与荣誉';
-
-  @override
-  String get githubAboutEntrySubtitleCommunityOnly => '关联只读 Token 查看生态项目贡献与社区荣誉';
-
-  @override
-  String get githubAboutEntryExpired => 'Token 已失效，请重新配置';
-
-  @override
-  String get githubUpdateBoostedSubtitle => '已启用 GitHub Token 加速（5,000 次/小时）';
-
-  @override
-  String get githubTokenSetupTitle => '配置个人访问令牌 (PAT)';
-
-  @override
-  String get githubTokenExpiredTitle => 'Token 已失效';
-
-  @override
-  String get githubTokenExpiredTag => '需重新配置';
-
-  @override
-  String get githubQuotaAnonTag => '匿名 60/h';
-
-  @override
-  String get githubTokenSetupDescWithUpdate => '填写零写权限（公共仓库只读）的 GitHub Token，即可解除检查更新 403 限流，并自动统计你在 BeeCount 家族全部项目的贡献与捐赠荣誉。';
-
-  @override
-  String get githubTokenSetupDescCommunityOnly => '填写零写权限（公共仓库只读）的 GitHub Token，自动统计你在 BeeCount 家族全部项目的贡献并解锁对应社区荣誉。';
-
-  @override
-  String githubTokenExpiredDesc(String token) {
-    return '当前保存的令牌 $token 已过期或被撤销，请更换新令牌或清除。';
-  }
-
-  @override
-  String get githubTokenInputLabel => 'GitHub Personal Access Token';
-
-  @override
-  String get githubTokenVerifyAndSave => '验证并保存';
-
-  @override
-  String get githubTokenVerifying => '正在验证…';
-
-  @override
-  String get githubTokenVerifySuccess => 'GitHub 身份已验证并保存';
-
-  @override
-  String get githubTokenCreateAction => '去生成';
-
-  @override
-  String get githubTokenSecurityNote => '令牌仅保存于本机，无需勾选任何写权限，绝不上传云同步、导出配置或写入日志。';
-
-  @override
-  String get githubTokenInvalidError => 'Token 无效或已过期（HTTP 401/403），请检查后重试。';
-
-  @override
-  String get githubRateLimitedError => '当前 GitHub API 配额已用尽，请稍后再试。';
-
-  @override
-  String get githubNetworkError => '无法连接 GitHub，请检查网络环境后重试。';
-
-  @override
-  String get githubRefreshAction => '刷新数据';
-
-  @override
-  String get githubRefreshSuccess => '社区贡献与配额已更新';
-
-  @override
-  String get githubBenefitsTitle => '关联后可获得';
-
-  @override
-  String get githubBenefitQuotaTitle => '检查更新 API 速率配额';
-
-  @override
-  String get githubBenefitReposTitle => '生态项目贡献聚合';
-
-  @override
-  String get githubBenefitReposValue => '6 个关联仓库';
-
-  @override
-  String get githubBenefitDonationTitle => '项目捐赠支持核验';
-
-  @override
-  String get githubBenefitDonationValue => '自动匹配支持者名单';
-
-  @override
-  String get githubBenefitRewardsTitle => '社区荣誉与典藏皮肤';
-
-  @override
-  String get githubBenefitRewardsValue => '光环 · 皮肤 · 落款印';
-
-  @override
-  String get githubStarredMain => '已 Star 主仓库';
-
-  @override
-  String get githubNotStarredMain => '未 Star 主仓库';
-
-  @override
-  String get githubApiQuotaLabel => 'API 速率配额（每小时重置）';
-
-  @override
-  String get githubContributionsTitle => '生态项目贡献统计';
-
-  @override
-  String githubReposCoverage(int active, int total) {
-    return '覆盖 $active / $total 个仓库';
-  }
-
-  @override
-  String get githubStatCommits => 'Commits';
-
-  @override
-  String get githubStatMergedPrs => '已合并 PR';
-
-  @override
-  String get githubStatIssues => 'Issues 反馈';
-
-  @override
-  String get githubContributionsEmpty => '暂未在 BeeCount 及关联仓库中检索到代码或 Issue 记录。';
-
-  @override
-  String get githubDonationTitle => '项目捐赠支持';
-
-  @override
-  String get githubDonationVerified => '已核验';
-
-  @override
-  String get githubDonationThanks => '感谢你的慷慨支持，每一份心意都在让蜜蜂记账走得更稳更远。';
-
-  @override
-  String get githubMaintainerHonorNote => '项目维护者特权：自动享有最高级「蜂巢共创者」荣誉与全部社区典藏奖励。';
-
-  @override
-  String githubDonationNotFound(String login) {
-    return '暂未在支持者名单中匹配到 @$login。';
-  }
-
-  @override
-  String get githubDonationRegisterAction => '已捐赠？前往登记';
-
-  @override
-  String get githubRewardsTitle => '社区荣誉奖励';
-
-  @override
-  String githubRewardsOpenSkins(int count) {
-    return '查看典藏皮肤 ($count)';
-  }
-
-  @override
-  String get githubRewardHaloTitle => '「我的」页头像光环与徽章';
-
-  @override
-  String get githubRewardHaloDesc => '在个人资料卡展示专属荣誉光环与身份胶囊';
-
-  @override
-  String get githubRewardGreetingTitle => '社区致谢副标题';
-
-  @override
-  String get githubRewardGreetingDesc => '在「我的」页替换默认标语，展示同行纪念语';
-
-  @override
-  String get githubRewardPosterChopTitle => '分享海报纸面落款印';
-
-  @override
-  String get githubRewardPosterChopDesc => '在分享卡片与年度报告右下角加盖对应身份方印';
-
-  @override
-  String get githubRewardPosterChopPreview => '导出分享卡片时落款示意';
-
-  @override
-  String get githubCurrentTokenLabel => '当前令牌（仅本机）';
-
-  @override
-  String get githubUnbindAction => '解绑';
-
-  @override
-  String get githubUnbindTitle => '解除 GitHub 关联';
-
-  @override
-  String get githubUnbindMessage => '解绑后将清除本机保存的 Token，已启用的社区典藏皮肤与荣誉装饰将自动恢复默认。';
-
-  @override
-  String get githubUnbindConfirm => '确认解绑';
-
-  @override
-  String get githubUnboundToast => '已清除 GitHub Token';
-
-  @override
-  String get githubSkinLockedHintIOS => '社区共创荣誉限定';
-
-  @override
-  String get githubSkinUnlockAction => '前往社区页解锁';
-
-  @override
-  String get githubTierCoCreator => '蜂巢共创者';
-
-  @override
-  String get githubTierCoreContributor => '核心工蜂';
-
-  @override
-  String get githubTierBuilder => '筑巢者';
-
-  @override
-  String get githubTierHiveGuardian => '蜂巢守护者';
-
-  @override
-  String get githubTierGoldPatron => '黄金蜜友';
-
-  @override
-  String get githubTierSupporter => '暖心赞助者';
-
-  @override
-  String get githubTierStargazer => '社区星友';
-
-  @override
-  String githubGreetingMaintainer(String login) {
-    return 'BeeCount 创建者 · @$login';
-  }
-
-  @override
-  String githubGreetingCoCreator(int commits, String amount) {
-    return '与蜜蜂记账共创同行 · $commits 次提交 · 已支持 ¥$amount';
-  }
-
-  @override
-  String githubGreetingContributor(int commits, int prs) {
-    return '感谢你的开源贡献 · $commits 次提交 · $prs 个 PR';
-  }
-
-  @override
-  String githubGreetingSupporter(String tier) {
-    return '感谢你的温暖支持 · $tier';
-  }
-
-  @override
-  String get githubGreetingStargazer => '感谢点亮 Star · 与蜜蜂记账同行';
-
-  @override
-  String get mineProfileBindGitHub => '绑定 GitHub';
-
-  @override
-  String get mineProfileBindGitHubSubtitle => '关联开源贡献、荣誉光环与典藏皮肤';
-
-  @override
-  String get githubHonorTiersAction => '荣誉等级体系';
-
-  @override
-  String get githubHonorTiersTitle => '社区荣誉等级体系';
-
-  @override
-  String get githubHonorTiersSubtitle => '按代码贡献与项目支持双轨累计；达成后自动解锁对应头像光环、徽章、落款印与典藏皮肤。';
-
-  @override
-  String get githubHonorTierCurrentHighest => '当前 · 最高等级';
-
-  @override
-  String get githubHonorTierCurrent => '当前等级';
-
-  @override
-  String get githubHonorTierUnlocked => '已达成';
-
-  @override
-  String get githubHonorRuleStargazer => 'Star 主仓库 TNT-Likely/BeeCount';
-
-  @override
-  String get githubHonorRuleBuilder => '生态 6 仓 ≥1 次 Commit 或 ≥1 个已合并 PR（不含 Issue）';
-
-  @override
-  String get githubHonorRuleCoreContributor => '≥5 个已合并 PR / ≥20 次 Commit / 跨 ≥2 个生态仓库';
-
-  @override
-  String get githubHonorRuleSupporter => '累计支持 > ¥0（匹配支持者名单）';
-
-  @override
-  String get githubHonorRuleGoldPatron => '累计支持 ≥ ¥50';
-
-  @override
-  String get githubHonorRuleHiveGuardian => '累计支持 ≥ ¥150';
-
-  @override
-  String get githubHonorRuleCoCreator => '同时达成代码贡献 + 项目支持，或项目维护者（最高荣誉）';
-
-  @override
-  String get githubHonorRewardStargazer => '星点虚线环 · 社区星友徽章';
-
-  @override
-  String get githubHonorRewardCode => '青瓷/靛青环 · 解锁「青灯刻木」皮肤 · 筑巢落款印';
-
-  @override
-  String get githubHonorRewardDonation => '琥珀金环 · 解锁「松间采蜜」皮肤 · 暖蜜落款印';
-
-  @override
-  String get githubHonorRewardCoCreator => '双层金青皇冠环 · 解锁全部 3 套典藏皮肤 · 共创朱砂落款印';
-
-  @override
-  String get v4InsightsCustomRangeTitle => '自定义时间';
-
-  @override
-  String get v4InsightsCustomPresets => '快捷区间';
-
-  @override
-  String get v4InsightsCustomDates => '起止日期';
-
-  @override
-  String get v4InsightsCustomStartDate => '开始日期';
-
-  @override
-  String get v4InsightsCustomEndDate => '结束日期';
-
-  @override
-  String get v4InsightsCustomApply => '应用';
-
-  @override
-  String get v4InsightsPresetLast7Days => '近 7 天';
-
-  @override
-  String get v4InsightsPresetLast30Days => '近 30 天';
-
-  @override
-  String get v4InsightsPresetThisQuarter => '本季度';
-
-  @override
-  String get v4InsightsPresetLastQuarter => '上季度';
-
-  @override
-  String get v4InsightsPresetLast6Months => '近半年';
-
-  @override
-  String get v4InsightsPresetLastYear => '近一年';
-
-  @override
-  String v4InsightsCustomSpanDays(int count) {
-    return '共 $count 天';
-  }
-
-  @override
-  String v4InsightsCustomHintDay(int count) {
-    return '已选 $count 天 · 趋势图将按天展示';
-  }
-
-  @override
-  String v4InsightsCustomHintMonth(int count) {
-    return '已选 $count 天 · 趋势图将自动按月聚合';
-  }
-
-  @override
-  String v4InsightsCustomHintYear(int count) {
-    return '已选 $count 天 · 趋势图将自动按年聚合';
-  }
-
-  @override
-  String get v4InsightsCustomInvalidOrder => '开始日期不能晚于结束日期';
-
-  @override
-  String get v4InsightsCustomFutureDate => '结束日期不能晚于今天';
-
-  @override
-  String get v4InsightsBucketDay => '按天';
-
-  @override
-  String get v4InsightsBucketMonth => '按月';
-
-  @override
-  String get v4InsightsBucketYear => '按年';
-
-  @override
-  String get v4InsightsAverageCustomDays => '按自定义区间内截至今天已发生的天数计算，没有记账的日期也计入；不包含未来日期。';
-
-  @override
-  String get v4InsightsCustomPosterSubtitle => '自定义区间收支总结';
-
-  @override
-  String get pollEntryTitle => '产品投票';
-
-  @override
-  String pollEntryPendingMulti(int count) {
-    return '有 $count 份调研进行中 · 期待你的声音';
-  }
-
-  @override
-  String get pollEntryAllCompleted => '已完成全部调研 · 可随时查看';
-
-  @override
-  String get pollBadgeOngoing => '进行中';
-
-  @override
-  String pollBadgePendingCount(int count) {
-    return '$count 项待参与';
-  }
-
-  @override
-  String get pollBadgePending => '待参与';
-
-  @override
-  String get pollBadgeVoted => '已参与';
-
-  @override
-  String get pollBannerAction => '去投票';
-
-  @override
-  String pollBannerMetaMulti(int count) {
-    return '官方投票 · 共 $count 份进行中';
-  }
-
-  @override
-  String get pollBannerMetaLongTerm => '官方投票 · 长期开放';
-
-  @override
-  String pollBannerMetaDeadline(String date) {
-    return '官方投票 · $date 截止';
-  }
-
-  @override
-  String pollSheetTitle(int count) {
-    return '进行中的投票 ($count)';
-  }
-
-  @override
-  String get pollMetaLongTerm => '长期开放';
-
-  @override
-  String pollMetaDeadline(String date) {
-    return '$date 截止';
-  }
-
-  @override
-  String get pollLoadFailed => '无法加载投票页，请检查网络或使用浏览器打开';
-
-  @override
-  String get creditStatementDueTitle => '本期应还';
-
-  @override
-  String creditStatementBilledRange(String range) {
-    return '$range · 已出账';
-  }
-
-  @override
-  String creditStatementDatesShort(String billingDate, String dueDate) {
-    return '账单日 $billingDate · 还款日 $dueDate';
-  }
-
-  @override
-  String creditStatementBillDateOnly(String billingDate) {
-    return '账单日 $billingDate';
-  }
-
-  @override
-  String creditStatementDatesMonthly(int billingDay, int dueDay) {
-    return '账单日 每月$billingDay日 · 还款日 每月$dueDay日';
-  }
-
-  @override
-  String creditStatementBillingDayOnly(int billingDay) {
-    return '账单日 每月$billingDay日';
-  }
-
-  @override
-  String creditStatementDaysLeft(int days) {
-    return '剩 $days 天';
-  }
-
-  @override
-  String get creditStatementDueTodayShort => '今天还款';
-
-  @override
-  String get creditStatementPaidOff => '已还清';
-
-  @override
-  String get creditStatementDetailsShort => '明细';
-
-  @override
-  String creditStatementUnbilledHint(String amount) {
-    return '未出账消费 $amount（计入下期）';
-  }
-
-  @override
-  String get creditStatementNoUnbilledHint => '账单日后暂无新增未出账消费';
-
-  @override
-  String get creditStatementRuleButton => '口径';
-
-  @override
-  String get creditStatementExpandBreakdown => '查看本期明细';
-
-  @override
-  String get creditStatementCollapseBreakdown => '收起本期明细';
-
-  @override
-  String get creditStatementCarryover => '上期结转';
-
-  @override
-  String get creditStatementOpeningOverpayment => '期初溢缴款';
-
-  @override
-  String get creditStatementCycleExpense => '本期消费';
-
-  @override
-  String get creditStatementCashOutSublabel => '其中含取现 / 转出';
-
-  @override
-  String get creditStatementCashOutBadge => '单独标注';
-
-  @override
-  String get creditStatementCycleRefund => '本期退款';
-
-  @override
-  String get creditStatementCycleRepayment => '周期内还款';
-
-  @override
-  String get creditStatementTotalDue => '本期应还合计';
-
-  @override
-  String get creditStatementRuleSummaryPrefix => '归属规则：';
-
-  @override
-  String get creditStatementRuleModify => '修改';
-
-  @override
-  String get creditStatementDisclaimer => '按已记流水与设定账单日估算，账单日后的消费与还款计入下期，实际应还以银行为准。';
-
-  @override
-  String get creditStatementLoadFailed => '本期账单加载失败';
-
-  @override
-  String get creditStatementLoadFailedDetail => '总欠款不受影响，可重试读取本地账期统计。';
-
-  @override
-  String get creditBillingDayRuleTitle => '账单日当天消费归属';
-
-  @override
-  String get creditBillingDayRuleNextCycle => '计入下期（默认）';
-
-  @override
-  String get creditBillingDayRuleCurrentCycle => '计入本期';
-
-  @override
-  String get creditBillingDayRuleNextCycleShort => '账单日当天计入下期';
-
-  @override
-  String get creditBillingDayRuleCurrentCycleShort => '账单日当天计入本期';
-
-  @override
-  String get creditBillingDayRuleNeedDay => '请先选择账单日后再设置当天消费归属。';
-
-  @override
-  String creditBillingDayRuleNextCycleDesc(int day) {
-    return '账单日（每月$day日）当天消费计入下一账期，符合多数银行规则。';
-  }
-
-  @override
-  String creditBillingDayRuleCurrentCycleDesc(int day) {
-    return '账单日（每月$day日）当天消费计入当期账单。';
-  }
-
-  @override
-  String get creditDetailLimitAndAccount => '额度与账户';
-
-  @override
-  String get creditDetailAccountInfo => '账户信息';
-
-  @override
-  String creditDetailUsedPercent(String percent) {
-    return '已用 $percent';
-  }
-
-  @override
-  String get creditDetailTotalDebtNetWorth => '当前总欠款（计入净资产）';
-
-  @override
-  String get creditDetailOverpaymentNetWorth => '当前溢缴款（计入净资产）';
-
-  @override
-  String get creditDetailUnbilledNextCycle => '未出账消费（计入下期）';
-
-  @override
-  String get creditDetailUnbilledLabel => '未出账消费';
-
-  @override
-  String get creditDetailUnbilledNone => '暂无';
-
-  @override
-  String get creditDetailTotalDebtLabel => '当前总欠款';
-
-  @override
-  String get creditDetailCardNoteLabel => '卡片备注';
-
-  @override
-  String get creditDetailPaymentDueLabel => '还款日';
-
-  @override
-  String get creditDetailSetBillingDayPrompt => '设置账单日后可自动计算本期应还';
-
-  @override
-  String get creditDetailSetBillingDayAction => '去设置';
-
-  @override
-  String get creditDetailEstimateFootnote => '估算可用与本期应还均按已记流水计算，实际以银行为准。';
-
-  @override
-  String get creditDetailStatementFootnote => '按已记流水估算，实际应还以银行为准。';
-
-  @override
-  String get creditDetailStatementFallbackError => '本期账单计算失败，已回退展示总欠款';
-
-  @override
-  String creditDetailDatesCompact(int billingDay, int dueDay) {
-    return '每月$billingDay日出账 · $dueDay日还款';
-  }
-
-  @override
-  String creditDetailBillingDayCompact(int billingDay) {
-    return '每月$billingDay日出账';
-  }
-
-  @override
-  String get creditDetailRuleCurrentPill => '账单日计入本期';
-
-  @override
-  String creditDetailPaymentDayCountdown(int day, String countdown) {
-    return '每月$day日 · $countdown';
-  }
-
-  @override
-  String get creditCardBillingDayRequired => '请选择账单日';
-
-  @override
-  String get creditCardPaymentDueDayRequired => '请选择还款日';
-
-  @override
-  String get creditCardDaysSoftHint => '补充账单日与还款日，以启用本期账单与还款提醒';
-
-  @override
-  String get creditDetailBillingDayMissingTitle => '未设置账单日，本期账单未启用';
-
-  @override
-  String get creditDetailBillingDayMissingBody => '当前仅展示总欠款；补充账单日与还款日后，即可自动计算本期应还并开启还款提醒。';
-
-  @override
-  String get creditDetailPaymentDueMissingTitle => '未设置还款日，还款提醒未启用';
-
-  @override
-  String get creditDetailPaymentDueMissingBody => '补充还款日后，可显示还款倒计时并开启到期还款提醒。';
-
-  @override
-  String get creditListBillingDayMissingTag => '未设账单日 ›';
-
-  @override
-  String get creditListPaymentDueMissingTag => '未设还款日 ›';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
 class AppLocalizationsZhTw extends AppLocalizationsZh {
   AppLocalizationsZhTw(): super('zh_TW');
-
-  @override
-  String agentQueryFlowCount(int count, String flow) {
-    return '$count 筆$flow';
-  }
-
-  @override
-  String agentQueryOpenBills(String countLabel) {
-    return '查看 $countLabel';
-  }
-
-  @override
-  String get agentQueryIncomeAndExpense => '收支';
-
-  @override
-  String agentQueryTotalByDate(String date, String flow) {
-    return '截至$date，本月$flow';
-  }
-
-  @override
-  String get agentQueryBasis => '查帳依據';
-
-  @override
-  String agentQueryReading(String scope) {
-    return '正在查$scope';
-  }
-
-  @override
-  String agentQueryThisMonthFlow(String flow) {
-    return '本月$flow';
-  }
-
-  @override
-  String agentQueryReady(String countLabel) {
-    return '已查 $countLabel，整理中';
-  }
-
-  @override
-  String get agentQueryReadyPrivate => '已查到結果，整理中';
-
-  @override
-  String agentQueryBasisRange(String start, String end) {
-    return '$start 至 $end';
-  }
-
-  @override
-  String get agentQueryStatsExcluded => '排除內部轉帳及不計收支的帳單';
-
-  @override
-  String get agentQueryStatsIncluded => '含標為不計收支的帳單，排除內部轉帳';
-
-  @override
-  String get agentQueryRetained => '文字解讀已中斷，查帳結果已保留';
-
-  @override
-  String get agentQueryResume => '繼續解讀';
-
-  @override
-  String get agentQueryRetry => '重新查帳';
-
-  @override
-  String get agentQueryReadFailed => '帳本查詢未完成';
 
   @override
   String get agentEvidenceScope => '查詢範圍';
@@ -11581,7 +10298,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get widgetBeeTrailStreakSuffix => '天';
 
   @override
-  String get widgetBeeTrailCompletion => '近 28 天完成率';
+  String get widgetBeeTrailCompletion => '本月完成率';
 
   @override
   String get widgetBeeTrailEmpty => '今天記一筆，點亮第一格';
@@ -11600,21 +10317,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get widgetToday => '今日';
-
-  @override
-  String get widgetFrequentCategories => '常用分類';
-
-  @override
-  String get widgetNoFrequentCategories => '暫無常用分類';
-
-  @override
-  String get widgetAccountBalances => '帳戶餘額';
-
-  @override
-  String get widgetSpendingShare => '支出占比';
-
-  @override
-  String get widgetAddExpense => '記一筆';
 
   @override
   String get widgetQuickAddLabel => '記一筆';
@@ -12972,7 +11674,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String mineDownloadResult(Object inserted) {
-    return '新增 $inserted 筆帳單';
+    return '匯入：$inserted 條';
   }
 
   @override
@@ -13072,27 +11774,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get mineFeedbackSubtitle => '提交問題或建議';
-
-  @override
-  String get feedbackChooseType => '選擇回饋類型';
-
-  @override
-  String get feedbackBug => 'Bug 回報';
-
-  @override
-  String get feedbackQuestion => '使用問題';
-
-  @override
-  String get feedbackFeature => '功能建議';
-
-  @override
-  String get feedbackBugHint => '回報閃退、錯誤或異常結果';
-
-  @override
-  String get feedbackQuestionHint => '詢問現有功能的使用方式';
-
-  @override
-  String get feedbackFeatureHint => '提出新功能或改善建議';
 
   @override
   String get mineHelp => '使用說明';
@@ -15475,7 +14156,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get widgetGalleryQuickAddTitle => '快速記帳';
 
   @override
-  String get widgetGalleryQuickAddDesc => '查看常用分類，輕點卡片記一筆支出。';
+  String get widgetGalleryQuickAddDesc => '常用分類一鍵速記';
 
   @override
   String get widgetGalleryBudgetDesc => '預算進度即時掌握';
@@ -15520,7 +14201,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get iosWidgetStep3 => '搜索並選擇\"蜜蜂記帳\"';
 
   @override
-  String get iosWidgetStep4 => '選擇所需尺寸，將小工具加入主畫面';
+  String get iosWidgetStep4 => '選擇中型小組件，添加到主屏幕';
 
   @override
   String get androidWidgetStep1 => '長按主屏幕空白區域';
@@ -15538,13 +14219,13 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get aboutWidget => '關于小組件';
 
   @override
-  String get widgetDescription => '小工具顯示最近一次更新的帳本資料。語言和外觀設為跟隨系統時，可以在主畫面直接切換。';
+  String get widgetDescription => '小組件會自動同步顯示今日和本月的收支數據，每30分鐘自動刷新一次。打開應用後會立即更新數據。';
 
   @override
   String get widgetQuickEntryTitle => '快捷記帳';
 
   @override
-  String get widgetQuickEntryDesc => '輕點中型「收支速覽」左側記支出，右側記收入。「快速記帳」整張卡片都可以點按。轉帳可透過捷徑開啟 beecount://new?type=transfer。';
+  String get widgetQuickEntryDesc => '點擊小組件左側區域可快速新建支出，點擊右側區域可快速新建收入。也可透過捷徑使用 beecount://new?type=transfer 快速發起轉帳。';
 
   @override
   String get appName => '蜜蜂記帳';
@@ -16249,69 +14930,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get logCenterCopied => '已複製到剪貼簿';
 
   @override
-  String get logCenterErrors => '錯誤';
-
-  @override
-  String get logCenterNoErrors => '目前沒有錯誤日誌';
-
-  @override
-  String logCenterOtherLogs(int count) {
-    return '還有 $count 筆其他層級的日誌';
-  }
-
-  @override
-  String get logCenterNoMatches => '沒有符合篩選條件的日誌';
-
-  @override
-  String get logCenterViewAll => '查看全部日誌';
-
-  @override
-  String logCenterSearchAll(int count) {
-    return '在全部日誌中搜尋（$count）';
-  }
-
-  @override
-  String get logCenterResetFilters => '清除篩選，查看全部';
-
-  @override
-  String get logShareTitle => '分享日誌';
-
-  @override
-  String logShareScope(int count) {
-    return '將分享全部 $count 筆日誌原文。';
-  }
-
-  @override
-  String get logShareOriginalHint => '原文可能包含電子郵件、帳務內容或服務位址。';
-
-  @override
-  String get logSharePreview => '檔案預覽';
-
-  @override
-  String get logShareFullscreen => '全螢幕';
-
-  @override
-  String get logShareSend => '分享 TXT 檔案';
-
-  @override
-  String get logSharePreparing => '正在準備檔案…';
-
-  @override
-  String get logShareLoadFailed => '無法產生日誌檔案。';
-
-  @override
-  String get logShareFailed => '無法開啟系統分享。可以重試或儲存這份檔案。';
-
-  @override
-  String get logShareSaveFile => '儲存檔案';
-
-  @override
-  String get logShareSaveFailed => '儲存失敗，可以重試。';
-
-  @override
-  String get logShareSubject => 'BeeCount 執行日誌';
-
-  @override
   String get configImportExportTitle => '配置匯入匯出';
 
   @override
@@ -16487,7 +15105,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String ledgersConflictDownloadSuccess(int inserted) {
-    return '下載完成，新增 $inserted 筆帳單';
+    return '下載成功，已合併 $inserted 筆帳單';
   }
 
   @override
@@ -16696,7 +15314,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get aiChatClearHistoryDialogTitle => '清除對話歷史';
 
   @override
-  String get aiChatClearHistoryDialogContent => '清空後將移除這段聊天記錄，已記下的帳單會保留。';
+  String get aiChatClearHistoryDialogContent => '確定要清除所有對話記錄嗎？此操作不可恢復。';
 
   @override
   String get aiChatInputHint => '例如：買了杯咖啡35元';
@@ -16803,11 +15421,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get agentRecordIncomplete => '未識別到完整的記帳資訊，請補充金額和用途後重試。';
-
-  @override
-  String agentRecordChooseSubcategory(String parent, String choices) {
-    return '這次還沒記帳。請在原記帳內容裡加上「$parent」下的一個子分類，再傳給我。可選分類有 $choices。';
-  }
 
   @override
   String agentRecordCreated(int count) {
@@ -18288,16 +16901,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get budgetSetupAction => '去設置';
 
   @override
-  String cloudSyncPushConflicts(int count) {
-    return '發現 $count 項版本衝突。';
-  }
-
-  @override
-  String cloudSyncPushUnconfirmed(int count) {
-    return '$count 項變更尚未得到確認，已保留待傳。';
-  }
-
-  @override
   String get syncHealthTitle => '同步狀態';
 
   @override
@@ -18370,11 +16973,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get syncHealthRowUnpushed => '未推送變更';
-
-  @override
-  String syncHealthRecentConflicts(int count) {
-    return '過去 7 天有 $count 項本機變更因版本衝突未獲雲端接受。';
-  }
 
   @override
   String syncHealthValue(int local, int remote) {
@@ -19927,7 +18525,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get v4RecordingCalculationHint => '支援 + − × ÷ 四則運算';
 
   @override
-  String get v4RecordingSaveNext => '再記一筆';
+  String get v4RecordingSaveNext => '儲存並再記一筆';
 
   @override
   String get v4RecordingClearAmount => '清空金額';
@@ -20600,6 +19198,67 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
+  String transactionMoveRemapCleared(int cleared) {
+    return '其中 $cleared 筆在目標帳本沒有同名分類，已設為未分類';
+  }
+  @override
+  String get projectTitle => '項目';
+
+  String get projectSubtitle => '依項目歸集花費';
+
+  String get projectEmptyTitle => '還沒有項目';
+
+  String get projectEmptySubtitle => '一次旅行、一件工程的帳單可以單獨歸到一個項目裡';
+
+  String get projectCreateTitle => '新建項目';
+
+  String get projectEditTitle => '編輯項目';
+
+  String get projectNameLabel => '項目名稱';
+
+  String get projectNameHint => '例如：雲南之行';
+
+  String get projectNameRequired => '請填寫項目名稱';
+
+  String get projectCreateSuccess => '項目已建立';
+
+  String get projectUpdateSuccess => '項目已更新';
+
+  String get projectDeleteConfirmTitle => '刪除項目';
+
+  String projectDeleteConfirmMessage(String name) {
+    return '「${name}」會被刪除，項目裡的帳單會保留，只去掉項目歸屬。';
+  }
+
+  String get projectForeignNotice => '含外幣帳單，金額按交易幣種原值合計';
+
+  @override
+  String get projectPickTitle => '選擇項目';
+
+  @override
+  String get projectClearSelection => '不歸入項目';
+
+  @override
+  String get projectSectionActive => '進行中';
+
+  @override
+  String get projectSectionEnded => '已結束';
+
+  @override
+  String projectDays(int days) {
+    return '$days 天';
+  }
+
+  @override
+  String get projectAll => '全部項目';
+
+  @override
+  String get projectEndedHint => '最後一筆超過 30 天自動歸到這裡，不用手動結束';
+
+  @override
+  String get projectScopeHint => '專案按帳本隔離：切到別的帳本，只顯示那個帳本的專案';
+
+  @override
   String get transactionMoveChanged => '帳本或所選帳單已變更，請重新整理後再選擇。';
 
   @override
@@ -20691,1111 +19350,4 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get cloudRecurringSyncFirst => '請先完成帳本同步再交接。';
-
-  @override
-  String get aiChatNavigation => '對話操作';
-
-  @override
-  String get aiChatNew => '新對話';
-
-  @override
-  String get aiChatHistory => '歷史對話';
-
-  @override
-  String get aiChatNoHistory => '這個帳本還沒有歷史對話。';
-
-  @override
-  String get aiChatPermissionsDepth => '權限與執行深度';
-
-  @override
-  String get aiChatClearCurrent => '清空這段對話';
-
-  @override
-  String get aiChatAnswerActions => '回答操作';
-
-  @override
-  String get aiChatCopyAnswer => '複製回答';
-
-  @override
-  String get aiChatAskAgain => '再問一次';
-
-  @override
-  String get aiChatRepeatQuery => '按相同條件重新查詢';
-
-  @override
-  String aiChatCheckedCount(int count) {
-    return '已查帳 $count 項';
-  }
-
-  @override
-  String get aiChatQueryProcess => '執行過程';
-
-  @override
-  String get aiChatWriteAccess => '記帳授權';
-
-  @override
-  String get aiChatWriteQuestion => '將這筆寫入帳本？';
-
-  @override
-  String get aiChatConfirmWrite => '確認記帳';
-
-  @override
-  String get aiChatWriteCancelled => '已取消，這筆沒有記入帳本。';
-
-  @override
-  String get aiChatInterrupted => '回答中斷';
-
-  @override
-  String get aiChatStopped => '已停止回答';
-
-  @override
-  String get aiChatHiddenMessage => '隱私模式已隱藏訊息內容';
-
-  @override
-  String get aiChatReceiptView => '查看這筆帳單';
-
-  @override
-  String get aiChatReplyDetails => '展開完整回答';
-
-  @override
-  String get agentAnswerIncomeExpense => '收支結餘';
-
-  @override
-  String agentAnswerMonthBalance(String month) {
-    return '$month結餘';
-  }
-
-  @override
-  String get agentAnswerAccountBreakdown => '分帳戶支出';
-
-  @override
-  String get agentAnswerLowerExpense => '比上期少支出';
-
-  @override
-  String get agentAnswerHigherExpense => '比上期多支出';
-
-  @override
-  String get agentAnswerEqualExpense => '與上期支出持平';
-
-  @override
-  String get agentAnswerUnassignedAccount => '未指定帳戶';
-
-  @override
-  String agentAnswerTransferNote(int count) {
-    return '收支已排除 $count 筆內部轉帳。';
-  }
-
-  @override
-  String get agentAnswerFrozenBill => '回答時的帳單';
-
-  @override
-  String get agentAnswerCurrentBill => '查看當前帳單';
-
-  @override
-  String get agentAnswerBillChanged => '這筆帳單在回答後有修改。';
-
-  @override
-  String get agentAnswerBillGone => '原帳單已不在此帳本，這裡保留回答時的記錄。';
-
-  @override
-  String get agentAnswerCurrentAmount => '當前金額';
-
-  @override
-  String get agentAnswerCurrentAccount => '當前帳戶';
-
-  @override
-  String get agentAnswerLegacyEvidence => '這條舊回覆僅保存了查詢條件，可按這些條件查看當前帳單。';
-
-  @override
-  String get agentAnswerLookupCurrent => '查詢當前帳單';
-
-  @override
-  String get agentAnswerCurrentResults => '按原條件查到的當前帳單';
-
-  @override
-  String get agentAnswerSnapshotUnavailable => '無法讀取回答時保存的明細。';
-
-  @override
-  String get aiChatStartTitle => '想從哪筆帳聊起？';
-
-  @override
-  String get aiChatStartExpense => '本期累計支出';
-
-  @override
-  String aiChatStartExpenseCount(int count) {
-    return '$count 筆支出';
-  }
-
-  @override
-  String get aiChatStartTrend => '支出走勢';
-
-  @override
-  String get aiChatStartReview => '回顧這段收支';
-
-  @override
-  String aiChatStartReviewPrompt(String start, String end) {
-    return '請回顧這個帳本從 $start 到 $end 的收支（含首尾兩天）。';
-  }
-
-  @override
-  String get aiChatStartTopics => '也可以這樣問';
-
-  @override
-  String get aiChatStartFood => '餐飲主要花在哪些帳戶？';
-
-  @override
-  String aiChatStartFoodPrompt(String start, String end) {
-    return '從 $start 到 $end（含首尾兩天），餐飲主要花在哪些帳戶？分別花了多少？';
-  }
-
-  @override
-  String get aiChatStartCompare => '比上期同期多花了多少？';
-
-  @override
-  String aiChatStartComparePrompt(String start, String end) {
-    return '請比較這個帳本從 $start 到 $end（含首尾兩天）和上個帳期同期的支出。';
-  }
-
-  @override
-  String get aiChatStartShopping => '這段時間購物花了多少？';
-
-  @override
-  String aiChatStartShoppingPrompt(String start, String end) {
-    return '從 $start 到 $end（含首尾兩天），購物一共花了多少？';
-  }
-
-  @override
-  String get aiChatStartRecord => '記一筆午餐';
-
-  @override
-  String get aiChatStartRecordDraft => '記一筆午餐，金額是';
-
-  @override
-  String get aiChatStartNoBills => '從第一筆開始';
-
-  @override
-  String get aiChatStartNoBillsDetail => '這個帳本還沒有流水。告訴我金額和用途，確認後就能記下第一筆。';
-
-  @override
-  String get aiChatStartNoModel => '先選一個文字模型';
-
-  @override
-  String get aiChatStartNoModelDetail => '連接文字服務後，AI 助手就能理解你的問題並使用帳本工具。';
-
-  @override
-  String get aiChatStartModelSettings => '開啟 AI 服務設定';
-
-  @override
-  String get aiChatStartLoadError => '帳本概覽未能載入';
-
-  @override
-  String get aiChatStartLoading => '正在讀取帳本…';
-
-  @override
-  String get aiChatStartQuickActions => '快捷操作';
-
-  @override
-  String get aiChatComposerHint => '問帳本，或記一筆…';
-
-  @override
-  String get aiChatRetryAnswer => '重試';
-
-  @override
-  String get aiChatPreviousPeriod => '上個月呢？';
-
-  @override
-  String get aiChatDiningAccounts => '餐飲按帳戶看';
-
-  @override
-  String agentAnswerSnapshotLimit(int saved, int total) {
-    return '共符合 $total 筆，已保存回答時最近 $saved 筆的明細。';
-  }
-
-  @override
-  String get aiChatComposerUnconfigured => '設定文字模型後即可提問';
-
-  @override
-  String get aiChatAssistantName => 'AI 助手';
-
-  @override
-  String skinCollectionCount(int count) {
-    return '$count 款合輯';
-  }
-
-  @override
-  String skinOwnedCollectionCount(int count) {
-    return '已購 · $count 款';
-  }
-
-  @override
-  String skinUnlockPack(int count, String price) {
-    return '解鎖 $count 款 · $price';
-  }
-
-  @override
-  String skinRestoreOwned(String names) {
-    return '已恢復購買，可用合輯為「$names」。';
-  }
-
-  @override
-  String skinRestoreMissingPack(String name) {
-    return '找不到「$name」的購買記錄。請使用購買時的 Apple 帳號重新查詢。';
-  }
-
-  @override
-  String get skinRedeemDetails => '在 App Store 的系統面板輸入贈送碼，即可解鎖該代碼對應的皮膚合輯。';
-
-  @override
-  String get skinPreviewExpand => '全螢幕試用';
-
-  @override
-  String get skinPreviewLedger => '範例帳本';
-
-  @override
-  String get skinPreviewLight => '淺色';
-
-  @override
-  String get skinPreviewDark => '深色';
-
-  @override
-  String get skinPreviewLunch => '午餐';
-
-  @override
-  String get skinPreviewMetro => '捷運';
-
-  @override
-  String get skinPreviewCoffee => '咖啡';
-
-  @override
-  String get skinPreviewIncome => '兼職收入';
-
-  @override
-  String get cloudVersionRecommendCloudTitle => '建議升級 BeeCount Cloud';
-
-  @override
-  String get cloudVersionRequireCloudTitle => '請先升級 BeeCount Cloud';
-
-  @override
-  String get cloudVersionRecommendAppTitle => '建議更新 BeeCount App';
-
-  @override
-  String get cloudVersionRequireAppTitle => '請先更新 BeeCount App';
-
-  @override
-  String get cloudVersionHomePauseCloudTitle => '雲同步已暫停 · 請升級 Cloud';
-
-  @override
-  String get cloudVersionHomePauseAppTitle => '雲同步已暫停 · 請更新 App';
-
-  @override
-  String cloudVersionRecommendCloudDesc(String target) {
-    return '目前 Cloud 低於本版 App 推薦版本（v$target+），部分新功能或同步體驗可能無法使用，建議升級伺服器端。';
-  }
-
-  @override
-  String cloudVersionRequireCloudDesc(String target) {
-    return '目前 Cloud 低於最低要求（v$target+），為避免同步異常已暫停雲同步。本機記帳不受影響，升級伺服器端後點擊重新偵測即可恢復。';
-  }
-
-  @override
-  String cloudVersionRecommendAppDesc(String target) {
-    return '伺服器端已升級至較新版本，建議更新 App 至 v$target+ 以獲得完整配套體驗。';
-  }
-
-  @override
-  String cloudVersionRequireAppDesc(String server, String target) {
-    return '伺服器端 Cloud v$server 要求 App v$target+，目前已暫停雲同步。本機記帳不受影響，更新 App 後即可恢復。';
-  }
-
-  @override
-  String cloudVersionHomeRecommendCloudDesc(String server, String target) {
-    return '目前伺服器端為 v$server，升級至 v$target+ 可搭配新版 App。';
-  }
-
-  @override
-  String cloudVersionHomePauseCloudDesc(String server, String target) {
-    return '目前 Cloud v$server 低於最低要求 v$target。本機記帳不受影響，升級後將自動恢復同步。';
-  }
-
-  @override
-  String cloudVersionHomeRecommendAppDesc(String server, String target) {
-    return '伺服器端已升級至 v$server，建議更新 App 至 v$target+。';
-  }
-
-  @override
-  String cloudVersionHomePauseAppDesc(String server, String target) {
-    return '伺服器端 Cloud v$server 需要 App v$target+。本機記帳不受影響，更新後將自動恢復同步。';
-  }
-
-  @override
-  String cloudVersionChipMinCloud(String version) {
-    return '最低 Cloud v$version+';
-  }
-
-  @override
-  String cloudVersionChipRecCloud(String version) {
-    return '推薦 Cloud v$version+';
-  }
-
-  @override
-  String cloudVersionChipMinApp(String version) {
-    return '最低 App v$version+';
-  }
-
-  @override
-  String cloudVersionChipRecApp(String version) {
-    return '推薦 App v$version+';
-  }
-
-  @override
-  String get cloudVersionRecheckAction => '重新偵測';
-
-  @override
-  String get cloudVersionUpgradeGuideAction => '查看升級說明';
-
-  @override
-  String get cloudVersionGoUpdateAction => '前往更新';
-
-  @override
-  String get cloudVersionViewAction => '前往查看';
-
-  @override
-  String get cloudVersionDismissAction => '知道了';
-
-  @override
-  String get cloudVersionUseOfflineAction => '先離線記帳';
-
-  @override
-  String get cloudVersionBadgeRecommend => '建議升級';
-
-  @override
-  String get cloudVersionBadgeOutdated => '版本過低';
-
-  @override
-  String get cloudVersionBadgeUpdateApp => '建議更新 App';
-
-  @override
-  String get cloudVersionSyncPausedCloud => '同步已暫停 · 請升級 Cloud';
-
-  @override
-  String get cloudVersionSyncPausedApp => '同步已暫停 · 請更新 App';
-
-  @override
-  String get cloudVersionMatchedShort => '版本已匹配';
-
-  @override
-  String cloudVersionRecheckMatched(String version) {
-    return '已偵測到 Cloud v$version，版本已匹配';
-  }
-
-  @override
-  String get cloudVersionRecheckStillMismatch => '版本仍不匹配，請完成升級後再試';
-
-  @override
-  String get cloudVersionRecheckFailed => '暫時無法連線伺服器端，請檢查網路後重試';
-
-  @override
-  String cloudTestSuccessVersionMatched(String version) {
-    return '連線成功 · BeeCount Cloud v$version（與目前 App 版本已匹配）';
-  }
-
-  @override
-  String cloudTestVersionRecommendCloud(String version, String target) {
-    return '連線成功（BeeCount Cloud v$version），但低於推薦版本 v$target，建議先升級伺服器端。仍可儲存並繼續使用。';
-  }
-
-  @override
-  String cloudTestVersionRequireCloud(String version, String target) {
-    return '已連通 BeeCount Cloud v$version，但低於本版 App 最低要求 v$target。請先升級伺服器端再開啟同步。';
-  }
-
-  @override
-  String cloudTestVersionRecommendApp(String version, String target) {
-    return '連線成功（BeeCount Cloud v$version），伺服器端推薦搭配 App v$target+，建議稍後更新應用程式。';
-  }
-
-  @override
-  String cloudTestVersionRequireApp(String version, String target) {
-    return '已連通 BeeCount Cloud v$version，但伺服器端最低要求 App v$target。請先更新 App 後再同步。';
-  }
-
-  @override
-  String get accountsEmptyTitle => '開始管理你的資產與負債';
-
-  @override
-  String get accountsEmptyDescription => '新增常用帳戶後，即可自動彙總淨資產、追蹤餘額趨勢與多幣別分布。';
-
-  @override
-  String get accountsEmptyAction => '新增第一個帳戶';
-
-  @override
-  String get headerSkinGroupCommunity => '社群榮譽典藏';
-
-  @override
-  String get headerSkinCommunityWoodblockLamp => '青燈刻木';
-
-  @override
-  String get headerSkinCommunityHoneyJar => '松間採蜜';
-
-  @override
-  String get headerSkinCommunityStarlitHive => '星野歸巢';
-
-  @override
-  String get githubCommunityTitle => 'GitHub 社群';
-
-  @override
-  String get githubRateLimitUpdateHint => 'GitHub 匿名請求已達速率上限（60 次/小時）。設定唯讀 GitHub Token 可提升至 5,000 次/小時。';
-
-  @override
-  String get githubConfigureTokenAction => '設定 Token';
-
-  @override
-  String get githubAboutEntrySubtitleWithUpdate => '設定唯讀 Token 解除更新限流，並查看社群貢獻與榮譽';
-
-  @override
-  String get githubAboutEntrySubtitleCommunityOnly => '連結唯讀 Token 查看生態專案貢獻與社群榮譽';
-
-  @override
-  String get githubAboutEntryExpired => 'Token 已失效，請重新設定';
-
-  @override
-  String get githubUpdateBoostedSubtitle => '已啟用 GitHub Token 加速（5,000 次/小時）';
-
-  @override
-  String get githubTokenSetupTitle => '設定個人存取權杖 (PAT)';
-
-  @override
-  String get githubTokenExpiredTitle => 'Token 已失效';
-
-  @override
-  String get githubTokenExpiredTag => '需重新設定';
-
-  @override
-  String get githubQuotaAnonTag => '匿名 60/h';
-
-  @override
-  String get githubTokenSetupDescWithUpdate => '填寫零寫入權限（公開倉庫唯讀）的 GitHub Token，即可解除檢查更新 403 限流，並自動統計你在 BeeCount 家族全部專案的貢獻與贊助榮譽。';
-
-  @override
-  String get githubTokenSetupDescCommunityOnly => '填寫零寫入權限（公開倉庫唯讀）的 GitHub Token，自動統計你在 BeeCount 家族全部專案的貢獻並解鎖對應社群榮譽。';
-
-  @override
-  String githubTokenExpiredDesc(String token) {
-    return '目前儲存的權杖 $token 已過期或被撤銷，請更換新權杖或清除。';
-  }
-
-  @override
-  String get githubTokenInputLabel => 'GitHub Personal Access Token';
-
-  @override
-  String get githubTokenVerifyAndSave => '驗證並儲存';
-
-  @override
-  String get githubTokenVerifying => '正在驗證…';
-
-  @override
-  String get githubTokenVerifySuccess => 'GitHub 身分已驗證並儲存';
-
-  @override
-  String get githubTokenCreateAction => '前往產生';
-
-  @override
-  String get githubTokenSecurityNote => '權杖僅儲存於本機，無須勾選任何寫入權限，絕不上傳雲端同步、匯出設定或寫入日誌。';
-
-  @override
-  String get githubTokenInvalidError => 'Token 無效或已過期（HTTP 401/403），請檢查後重試。';
-
-  @override
-  String get githubRateLimitedError => '目前 GitHub API 配額已用盡，請稍後再試。';
-
-  @override
-  String get githubNetworkError => '無法連線 GitHub，請檢查網路環境後重試。';
-
-  @override
-  String get githubRefreshAction => '重新整理資料';
-
-  @override
-  String get githubRefreshSuccess => '社群貢獻與配額已更新';
-
-  @override
-  String get githubBenefitsTitle => '連結後可獲得';
-
-  @override
-  String get githubBenefitQuotaTitle => '檢查更新 API 速率配額';
-
-  @override
-  String get githubBenefitReposTitle => '生態專案貢獻彙整';
-
-  @override
-  String get githubBenefitReposValue => '6 個關聯倉庫';
-
-  @override
-  String get githubBenefitDonationTitle => '專案贊助支持核驗';
-
-  @override
-  String get githubBenefitDonationValue => '自動比對支持者名單';
-
-  @override
-  String get githubBenefitRewardsTitle => '社群榮譽與典藏皮膚';
-
-  @override
-  String get githubBenefitRewardsValue => '光環 · 皮膚 · 落款印';
-
-  @override
-  String get githubStarredMain => '已 Star 主倉庫';
-
-  @override
-  String get githubNotStarredMain => '未 Star 主倉庫';
-
-  @override
-  String get githubApiQuotaLabel => 'API 速率配額（每小時重置）';
-
-  @override
-  String get githubContributionsTitle => '生態專案貢獻統計';
-
-  @override
-  String githubReposCoverage(int active, int total) {
-    return '涵蓋 $active / $total 個倉庫';
-  }
-
-  @override
-  String get githubStatCommits => 'Commits';
-
-  @override
-  String get githubStatMergedPrs => '已合併 PR';
-
-  @override
-  String get githubStatIssues => 'Issues 回饋';
-
-  @override
-  String get githubContributionsEmpty => '暫未在 BeeCount 及關聯倉庫中檢索到程式碼或 Issue 紀錄。';
-
-  @override
-  String get githubDonationTitle => '專案贊助支持';
-
-  @override
-  String get githubDonationVerified => '已核驗';
-
-  @override
-  String get githubDonationThanks => '感謝你的慷慨支持，每一份心意都在讓蜜蜂記帳走得更穩更遠。';
-
-  @override
-  String get githubMaintainerHonorNote => '專案維護者特權：自動享有最高級「蜂巢共創者」榮譽與全部社群典藏獎勵。';
-
-  @override
-  String githubDonationNotFound(String login) {
-    return '暫未在支持者名單中比對到 @$login。';
-  }
-
-  @override
-  String get githubDonationRegisterAction => '已贊助？前往登記';
-
-  @override
-  String get githubRewardsTitle => '社群榮譽獎勵';
-
-  @override
-  String githubRewardsOpenSkins(int count) {
-    return '查看典藏皮膚 ($count)';
-  }
-
-  @override
-  String get githubRewardHaloTitle => '「我的」頁頭像光環與徽章';
-
-  @override
-  String get githubRewardHaloDesc => '在個人資料卡展示專屬榮譽光環與身分膠囊';
-
-  @override
-  String get githubRewardGreetingTitle => '社群致謝副標題';
-
-  @override
-  String get githubRewardGreetingDesc => '在「我的」頁取代預設標語，展示同行紀念語';
-
-  @override
-  String get githubRewardPosterChopTitle => '分享海報紙面落款印';
-
-  @override
-  String get githubRewardPosterChopDesc => '在分享卡片與年度報告右下角加蓋對應身分方印';
-
-  @override
-  String get githubRewardPosterChopPreview => '匯出分享卡片時落款示意';
-
-  @override
-  String get githubCurrentTokenLabel => '目前權杖（僅本機）';
-
-  @override
-  String get githubUnbindAction => '解除連結';
-
-  @override
-  String get githubUnbindTitle => '解除 GitHub 連結';
-
-  @override
-  String get githubUnbindMessage => '解除後將清除本機儲存的 Token，已啟用的社群典藏皮膚與榮譽裝飾將自動恢復預設。';
-
-  @override
-  String get githubUnbindConfirm => '確認解除';
-
-  @override
-  String get githubUnboundToast => '已清除 GitHub Token';
-
-  @override
-  String get githubSkinLockedHintIOS => '社群共創榮譽限定';
-
-  @override
-  String get githubSkinUnlockAction => '前往社群頁解鎖';
-
-  @override
-  String get githubTierCoCreator => '蜂巢共創者';
-
-  @override
-  String get githubTierCoreContributor => '核心工蜂';
-
-  @override
-  String get githubTierBuilder => '築巢者';
-
-  @override
-  String get githubTierHiveGuardian => '蜂巢守護者';
-
-  @override
-  String get githubTierGoldPatron => '黃金蜜友';
-
-  @override
-  String get githubTierSupporter => '暖心贊助者';
-
-  @override
-  String get githubTierStargazer => '社群星友';
-
-  @override
-  String githubGreetingMaintainer(String login) {
-    return 'BeeCount 建立者 · @$login';
-  }
-
-  @override
-  String githubGreetingCoCreator(int commits, String amount) {
-    return '與蜜蜂記帳共創同行 · $commits 次提交 · 已支持 ¥$amount';
-  }
-
-  @override
-  String githubGreetingContributor(int commits, int prs) {
-    return '感謝你的開源貢獻 · $commits 次提交 · $prs 個 PR';
-  }
-
-  @override
-  String githubGreetingSupporter(String tier) {
-    return '感謝你的溫暖支持 · $tier';
-  }
-
-  @override
-  String get githubGreetingStargazer => '感謝點亮 Star · 與蜜蜂記帳同行';
-
-  @override
-  String get mineProfileBindGitHub => '綁定 GitHub';
-
-  @override
-  String get mineProfileBindGitHubSubtitle => '關聯開源貢獻、榮譽光環與典藏皮膚';
-
-  @override
-  String get githubHonorTiersAction => '榮譽等級體系';
-
-  @override
-  String get githubHonorTiersTitle => '社群榮譽等級體系';
-
-  @override
-  String get githubHonorTiersSubtitle => '依程式碼貢獻與專案支持雙軌累計；達成後自動解鎖對應頭像光環、徽章、落款印與典藏皮膚。';
-
-  @override
-  String get githubHonorTierCurrentHighest => '目前 · 最高等級';
-
-  @override
-  String get githubHonorTierCurrent => '目前等級';
-
-  @override
-  String get githubHonorTierUnlocked => '已達成';
-
-  @override
-  String get githubHonorRuleStargazer => 'Star 主倉庫 TNT-Likely/BeeCount';
-
-  @override
-  String get githubHonorRuleBuilder => '生態 6 倉 ≥1 次 Commit 或 ≥1 個已合併 PR（不含 Issue）';
-
-  @override
-  String get githubHonorRuleCoreContributor => '≥5 個已合併 PR / ≥20 次 Commit / 跨 ≥2 個生態倉庫';
-
-  @override
-  String get githubHonorRuleSupporter => '累計支持 > ¥0（比對支持者名單）';
-
-  @override
-  String get githubHonorRuleGoldPatron => '累計支持 ≥ ¥50';
-
-  @override
-  String get githubHonorRuleHiveGuardian => '累計支持 ≥ ¥150';
-
-  @override
-  String get githubHonorRuleCoCreator => '同時達成程式碼貢獻 + 專案支持，或專案維護者（最高榮譽）';
-
-  @override
-  String get githubHonorRewardStargazer => '星點虛線環 · 社群星友徽章';
-
-  @override
-  String get githubHonorRewardCode => '青瓷/靛青環 · 解鎖「青燈刻木」皮膚 · 築巢落款印';
-
-  @override
-  String get githubHonorRewardDonation => '琥珀金環 · 解鎖「松間採蜜」皮膚 · 暖蜜落款印';
-
-  @override
-  String get githubHonorRewardCoCreator => '雙層金青皇冠環 · 解鎖全部 3 套典藏皮膚 · 共創硃砂落款印';
-
-  @override
-  String get v4InsightsCustomRangeTitle => '自訂時間';
-
-  @override
-  String get v4InsightsCustomPresets => '快捷區間';
-
-  @override
-  String get v4InsightsCustomDates => '起止日期';
-
-  @override
-  String get v4InsightsCustomStartDate => '開始日期';
-
-  @override
-  String get v4InsightsCustomEndDate => '結束日期';
-
-  @override
-  String get v4InsightsCustomApply => '套用';
-
-  @override
-  String get v4InsightsPresetLast7Days => '近 7 天';
-
-  @override
-  String get v4InsightsPresetLast30Days => '近 30 天';
-
-  @override
-  String get v4InsightsPresetThisQuarter => '本季度';
-
-  @override
-  String get v4InsightsPresetLastQuarter => '上季度';
-
-  @override
-  String get v4InsightsPresetLast6Months => '近半年';
-
-  @override
-  String get v4InsightsPresetLastYear => '近一年';
-
-  @override
-  String v4InsightsCustomSpanDays(int count) {
-    return '共 $count 天';
-  }
-
-  @override
-  String v4InsightsCustomHintDay(int count) {
-    return '已選 $count 天 · 趨勢圖將按天顯示';
-  }
-
-  @override
-  String v4InsightsCustomHintMonth(int count) {
-    return '已選 $count 天 · 趨勢圖將自動按月彙總';
-  }
-
-  @override
-  String v4InsightsCustomHintYear(int count) {
-    return '已選 $count 天 · 趨勢圖將自動按年彙總';
-  }
-
-  @override
-  String get v4InsightsCustomInvalidOrder => '開始日期不能晚於結束日期';
-
-  @override
-  String get v4InsightsCustomFutureDate => '結束日期不能晚於今天';
-
-  @override
-  String get v4InsightsBucketDay => '按天';
-
-  @override
-  String get v4InsightsBucketMonth => '按月';
-
-  @override
-  String get v4InsightsBucketYear => '按年';
-
-  @override
-  String get v4InsightsAverageCustomDays => '按自訂區間內截至今天已發生的天數計算，沒有記帳的日期也計入；不包含未來日期。';
-
-  @override
-  String get v4InsightsCustomPosterSubtitle => '自訂區間收支總結';
-
-  @override
-  String get pollEntryTitle => '產品投票';
-
-  @override
-  String pollEntryPendingMulti(int count) {
-    return '有 $count 份調研進行中 · 期待你的聲音';
-  }
-
-  @override
-  String get pollEntryAllCompleted => '已完成全部調研 · 可隨時查看';
-
-  @override
-  String get pollBadgeOngoing => '進行中';
-
-  @override
-  String pollBadgePendingCount(int count) {
-    return '$count 項待參與';
-  }
-
-  @override
-  String get pollBadgePending => '待參與';
-
-  @override
-  String get pollBadgeVoted => '已參與';
-
-  @override
-  String get pollBannerAction => '去投票';
-
-  @override
-  String pollBannerMetaMulti(int count) {
-    return '官方投票 · 共 $count 份進行中';
-  }
-
-  @override
-  String get pollBannerMetaLongTerm => '官方投票 · 長期開放';
-
-  @override
-  String pollBannerMetaDeadline(String date) {
-    return '官方投票 · $date 截止';
-  }
-
-  @override
-  String pollSheetTitle(int count) {
-    return '進行中的投票 ($count)';
-  }
-
-  @override
-  String get pollMetaLongTerm => '長期開放';
-
-  @override
-  String pollMetaDeadline(String date) {
-    return '$date 截止';
-  }
-
-  @override
-  String get pollLoadFailed => '無法載入投票頁，請檢查網路或使用瀏覽器開啟';
-
-  @override
-  String get creditStatementDueTitle => '本期應還';
-
-  @override
-  String creditStatementBilledRange(String range) {
-    return '$range · 已出帳';
-  }
-
-  @override
-  String creditStatementDatesShort(String billingDate, String dueDate) {
-    return '結帳日 $billingDate · 繳款日 $dueDate';
-  }
-
-  @override
-  String creditStatementBillDateOnly(String billingDate) {
-    return '結帳日 $billingDate';
-  }
-
-  @override
-  String creditStatementDatesMonthly(int billingDay, int dueDay) {
-    return '結帳日 每月$billingDay日 · 繳款日 每月$dueDay日';
-  }
-
-  @override
-  String creditStatementBillingDayOnly(int billingDay) {
-    return '結帳日 每月$billingDay日';
-  }
-
-  @override
-  String creditStatementDaysLeft(int days) {
-    return '剩 $days 天';
-  }
-
-  @override
-  String get creditStatementDueTodayShort => '今日繳款';
-
-  @override
-  String get creditStatementPaidOff => '已繳清';
-
-  @override
-  String get creditStatementDetailsShort => '明細';
-
-  @override
-  String creditStatementUnbilledHint(String amount) {
-    return '未出帳消費 $amount（計入下期）';
-  }
-
-  @override
-  String get creditStatementNoUnbilledHint => '結帳日後暫無新增未出帳消費';
-
-  @override
-  String get creditStatementRuleButton => '口徑';
-
-  @override
-  String get creditStatementExpandBreakdown => '查看本期明細';
-
-  @override
-  String get creditStatementCollapseBreakdown => '收起本期明細';
-
-  @override
-  String get creditStatementCarryover => '上期結轉';
-
-  @override
-  String get creditStatementOpeningOverpayment => '期初溢繳款';
-
-  @override
-  String get creditStatementCycleExpense => '本期消費';
-
-  @override
-  String get creditStatementCashOutSublabel => '其中含預借現金 / 轉出';
-
-  @override
-  String get creditStatementCashOutBadge => '單獨標註';
-
-  @override
-  String get creditStatementCycleRefund => '本期退款';
-
-  @override
-  String get creditStatementCycleRepayment => '週期內還款';
-
-  @override
-  String get creditStatementTotalDue => '本期應還合計';
-
-  @override
-  String get creditStatementRuleSummaryPrefix => '歸屬規則：';
-
-  @override
-  String get creditStatementRuleModify => '修改';
-
-  @override
-  String get creditStatementDisclaimer => '依已記流水與設定結帳日估算，結帳日後的消費與還款計入下期，實際應還以銀行為準。';
-
-  @override
-  String get creditStatementLoadFailed => '本期帳單載入失敗';
-
-  @override
-  String get creditStatementLoadFailedDetail => '總欠款不受影響，可重試讀取本地帳期統計。';
-
-  @override
-  String get creditBillingDayRuleTitle => '結帳日當天消費歸屬';
-
-  @override
-  String get creditBillingDayRuleNextCycle => '計入下期（預設）';
-
-  @override
-  String get creditBillingDayRuleCurrentCycle => '計入本期';
-
-  @override
-  String get creditBillingDayRuleNextCycleShort => '結帳日當天計入下期';
-
-  @override
-  String get creditBillingDayRuleCurrentCycleShort => '結帳日當天計入本期';
-
-  @override
-  String get creditBillingDayRuleNeedDay => '請先選擇結帳日後再設定當天消費歸屬。';
-
-  @override
-  String creditBillingDayRuleNextCycleDesc(int day) {
-    return '結帳日（每月$day日）當天消費計入下一帳期，符合多數銀行規則。';
-  }
-
-  @override
-  String creditBillingDayRuleCurrentCycleDesc(int day) {
-    return '結帳日（每月$day日）當天消費計入當期帳單。';
-  }
-
-  @override
-  String get creditDetailLimitAndAccount => '額度與帳戶';
-
-  @override
-  String get creditDetailAccountInfo => '帳戶資訊';
-
-  @override
-  String creditDetailUsedPercent(String percent) {
-    return '已用 $percent';
-  }
-
-  @override
-  String get creditDetailTotalDebtNetWorth => '目前總欠款（計入淨資產）';
-
-  @override
-  String get creditDetailOverpaymentNetWorth => '目前溢繳款（計入淨資產）';
-
-  @override
-  String get creditDetailUnbilledNextCycle => '未出帳消費（計入下期）';
-
-  @override
-  String get creditDetailUnbilledLabel => '未出帳消費';
-
-  @override
-  String get creditDetailUnbilledNone => '暫無';
-
-  @override
-  String get creditDetailTotalDebtLabel => '目前總欠款';
-
-  @override
-  String get creditDetailCardNoteLabel => '卡片備註';
-
-  @override
-  String get creditDetailPaymentDueLabel => '繳款日';
-
-  @override
-  String get creditDetailSetBillingDayPrompt => '設定結帳日後可自動計算本期應還';
-
-  @override
-  String get creditDetailSetBillingDayAction => '去設定';
-
-  @override
-  String get creditDetailEstimateFootnote => '估算可用與本期應還均依已記流水計算，實際以銀行為準。';
-
-  @override
-  String get creditDetailStatementFootnote => '依已記流水估算，實際應還以銀行為準。';
-
-  @override
-  String get creditDetailStatementFallbackError => '本期帳單計算失敗，已回退顯示總欠款';
-
-  @override
-  String creditDetailDatesCompact(int billingDay, int dueDay) {
-    return '每月$billingDay日結帳 · $dueDay日繳款';
-  }
-
-  @override
-  String creditDetailBillingDayCompact(int billingDay) {
-    return '每月$billingDay日結帳';
-  }
-
-  @override
-  String get creditDetailRuleCurrentPill => '結帳日計入本期';
-
-  @override
-  String creditDetailPaymentDayCountdown(int day, String countdown) {
-    return '每月$day日 · $countdown';
-  }
-
-  @override
-  String get creditCardBillingDayRequired => '請選擇帳單日';
-
-  @override
-  String get creditCardPaymentDueDayRequired => '請選擇還款日';
-
-  @override
-  String get creditCardDaysSoftHint => '補充帳單日與還款日，以啟用本期帳單與還款提醒';
-
-  @override
-  String get creditDetailBillingDayMissingTitle => '未設定結帳日，本期帳單未啟用';
-
-  @override
-  String get creditDetailBillingDayMissingBody => '目前僅顯示總欠款；補充結帳日與還款日後，即可自動計算本期應還並開啟還款提醒。';
-
-  @override
-  String get creditDetailPaymentDueMissingTitle => '未設定還款日，還款提醒未啟用';
-
-  @override
-  String get creditDetailPaymentDueMissingBody => '補充還款日後，可顯示還款倒數並開啟到期還款提醒。';
-
-  @override
-  String get creditListBillingDayMissingTag => '未設結帳日 ›';
-
-  @override
-  String get creditListPaymentDueMissingTag => '未設還款日 ›';
 }

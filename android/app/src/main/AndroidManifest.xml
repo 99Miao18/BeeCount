@@ -44,6 +44,7 @@
             android:launchMode="singleTask"
             android:documentLaunchMode="never"
             android:alwaysRetainTaskState="true"
+            android:screenOrientation="portrait"
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
@@ -122,7 +123,9 @@
         </receiver>
 
         <!-- 桌面小组件 -->
-        <receiver android:name=".WidgetLocaleReceiver" android:exported="false">
+        <!-- 定制：写全限定类名。custom 变体带 applicationIdSuffix(.dev.debug)，
+             相对名在多 flavor 下解析不到 Kotlin 侧的 com.tntlikely.beecount 包。 -->
+        <receiver android:name="com.tntlikely.beecount.WidgetLocaleReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.LOCALE_CHANGED" />
             </intent-filter>

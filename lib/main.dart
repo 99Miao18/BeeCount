@@ -53,6 +53,13 @@ Future<void> runBeeCount({PremiumSkins? premiumSkins}) async {
   // 导致 header 背景无法渗透到状态栏。iOS 本来就是全屏布局,不受影响。
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
+  // 全 App 只有竖屏布局（没有任何横屏适配代码）。横过来时记账页高度不足以
+  // 塞下「金额卡 + 分类 + 键盘 + 按钮」，会画出 RenderFlex overflow 的黄黑
+  // 斜条纹。这里连同 Manifest 的 screenOrientation 一起锁竖屏，双保险：
+  // Manifest 负责系统层，这里负责 OEM 强制旋转/开发者选项的覆盖。
+  await SystemChrome.setPreferredOrientations(
+      [DeviceOrientation.portraitUp]);
+
   // 初始化日志系统（确保原生日志桥接就绪）
   logger.info('App', '应用启动，日志系统已初始化');
   print('📱 LoggerService 已初始化');

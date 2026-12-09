@@ -17,59 +17,42 @@ class _AppStoreSkins extends PremiumSkins {
   }
 
   final OfficialRuntime _runtime;
-  late final _collections = [
-    for (final pack in officialSkinCollections)
-      PremiumSkinCollection(
-        id: pack.id,
-        name: pack.name,
-        traditionalName: pack.traditionalName,
-        englishName: pack.englishName,
-        skins: [
-          for (final skin in pack.skins)
-            if (officialArtworks[skin.id] case final artwork?)
-              PremiumSkin(
-                id: skin.id,
-                name: skin.name,
-                traditionalName: skin.traditionalName,
-                englishName: skin.englishName,
-                colors: (brightness) {
-                  final colors = officialMaterial(skin.id, brightness);
-                  return (accent: colors.accent, onAccent: colors.onAccent);
-                },
-                preview: (context) {
-                  final settings = appearanceFor(skin.id);
-                  return SkinArtworkHost(
-                    artwork: artwork,
-                    brightness: Theme.of(context).brightness,
-                    display: SkinDisplay(
-                      sceneStrength: settings.scene,
-                      motionIntensity: settings.motion,
-                      motionEnabled: settings.animated,
-                    ),
-                    child: const SizedBox.expand(),
-                  );
-                },
-                scene: (context, settings, child, topInset) => _scene(
-                    context, skin.id, artwork, settings, child, topInset),
-              ),
-        ],
-      ),
+  late final _skins = [
+    for (final skin in autumnCollection)
+      if (autumnArtworks[skin.id] case final artwork?)
+        PremiumSkin(
+          id: skin.id,
+          name: skin.name,
+          englishName: skin.englishName,
+          colors: (brightness) {
+            final colors = autumnMaterial(skin.id, brightness);
+            return (accent: colors.accent, onAccent: colors.onAccent);
+          },
+          preview: (context) => SkinArtworkHost(
+            artwork: artwork,
+            brightness: Theme.of(context).brightness,
+            display: const SkinDisplay(motionEnabled: false),
+            child: const SizedBox.expand(),
+          ),
+          scene: (context, settings, child, topInset) =>
+              _scene(context, skin.id, artwork, settings, child, topInset),
+        ),
   ];
 
-  @override
-  List<PremiumSkinCollection> get collections =>
-      _runtime.paidSkinsEnabled ? _collections : const [];
+  StoreProduct? get _product => _runtime.commerce?.products
+      .where((product) =>
+          product.id == officialPackProductId &&
+          product.kind == ProductKind.nonConsumable)
+      .firstOrNull;
 
   @override
-  bool ownsPack(String packId) => _runtime.ownsPack(packId);
-
+  List<PremiumSkin> get skins => _runtime.paidSkinsEnabled ? _skins : const [];
   @override
-  String? priceForPack(String packId) =>
-      _runtime.productForPack(packId)?.localizedPrice;
-
+  bool get owned => _runtime.owned;
   @override
-  bool salesEnabledForPack(String packId) =>
-      _runtime.readyForPack(packId) && _runtime.commerce?.salesEnabled == true;
+  String? get price => _product?.localizedPrice;
+  @override
+  bool get salesEnabled => _runtime.commerce?.salesEnabled == true;
   @override
   bool get canMakePayments => _runtime.gateway?.canMakePayments == true;
   @override
@@ -106,8 +89,13 @@ class _AppStoreSkins extends PremiumSkins {
   Future<void> clearSelection() => _runtime.clearSelection();
 
   @override
-  Future<SkinPurchaseResult> purchasePack(String packId) async {
-    final result = await _runtime.purchasePack(packId);
+  Future<SkinPurchaseResult> purchase() async {
+    final product = _product;
+    final commerce = _runtime.commerce;
+    if (product == null || commerce == null) {
+      return SkinPurchaseResult.unavailable;
+    }
+    final result = await commerce.purchase(product);
     return switch (result) {
       PurchaseLaunchResult.launched => SkinPurchaseResult.launched,
       PurchaseLaunchResult.pending => SkinPurchaseResult.pending,
@@ -159,7 +147,7 @@ Widget _scene(
   double topInset,
 ) {
   final base = Theme.of(context);
-  final material = officialMaterial(id, base.brightness);
+  final material = autumnMaterial(id, base.brightness);
   final opacity = 1 - settings.transparency;
   final surfaces = BeeCardTheme.of(context).copyWith(
     canvas: Colors.transparent,

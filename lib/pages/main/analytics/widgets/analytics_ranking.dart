@@ -3,22 +3,30 @@ import 'package:beecount_ui/beecount_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../l10n/app_localizations.dart';
+import '../../../../data/db.dart';
 import '../../../transaction/category_detail_page.dart';
+import '../../../transaction/search_page.dart';
+import '../../../transaction/search/bindings/transaction_search.dart';
 import '../../../../providers.dart';
 import '../../../../utils/category_utils.dart';
 import '../../../../utils/format_money.dart';
 import '../bindings/analytics_data.dart';
-import '../../../shared/resources/bindings/recording_category_icon.dart';
+import '../../../shared/resources/bindings/category_icon_badge.dart';
 
 class AnalyticsRanking extends ConsumerStatefulWidget {
   const AnalyticsRanking(
       {super.key,
       required this.data,
       required this.scope,
-      required this.month});
+      required this.month,
+      required this.type});
   final AnalyticsResult data;
   final String scope;
   final DateTime month;
+
+  /// expense / income / balance:未分类下钻时用来限定交易类型
+  /// (转账没有分类,不加类型会串进未分类列表)。
+  final String type;
   @override
   ConsumerState<AnalyticsRanking> createState() => _AnalyticsRankingState();
 }
@@ -32,7 +40,7 @@ class _AnalyticsRankingState extends ConsumerState<AnalyticsRanking> {
         hide = ref.watch(hideAmountsProvider);
     String amount(double n) =>
         hide ? '****' : formatMoneyCompact(n, signed: false);
-    BeeRankItem item(int? id, String name, dynamic category, double total,
+    BeeRankItem item(int? id, String name, Category? category, double total,
             [List<BeeRankItem> children = const []]) =>
         BeeRankItem(
             id: '$id',
@@ -42,20 +50,11 @@ class _AnalyticsRankingState extends ConsumerState<AnalyticsRanking> {
             description: hide
                 ? '****'
                 : '${(widget.data.total == 0 ? 0 : total / widget.data.total * 100).toStringAsFixed(1)}%',
-            icon: Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                    color: BeeCardTheme.of(context).soft,
-                    borderRadius: BorderRadius.circular(11)),
-                child: Center(
-                    child: category == null
-                        ? BeeLineIcon('Shapes',
-                            size: 18,
-                            color: Theme.of(context).colorScheme.onSurface)
-                        : RecordingCategoryIcon(
-                            category: category,
-                            color: Theme.of(context).colorScheme.onSurface))),
+            icon: CategoryIconBadge(
+                category: category,
+                extent: 34,
+                borderRadius: 11,
+                color: Theme.of(context).colorScheme.onSurface),
             children: children);
     final list = widget.data.categories
         .map((e) => item(
@@ -70,7 +69,24 @@ class _AnalyticsRankingState extends ConsumerState<AnalyticsRanking> {
         .toList();
     void detail(String id) {
       final categoryId = int.tryParse(id);
-      if (categoryId == null) return;
+      if (categoryId == null) {
+        // 「未分类」行:id 为 null,没有分类详情可看,改为列出这段时间内
+        // 没有分类的交易,让用户可以批量补分类。
+        Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+                builder: (_) => SearchPage(
+                    title: l.commonUncategorized,
+                    initialFilter: TransactionSearchFilter(
+                        uncategorized: true,
+                        kind: widget.type == 'income' ? 'income' : 'expense',
+                        start: widget.scope == 'all' ? null : widget.data.start,
+                        end: widget.scope == 'all'
+                            ? null
+                            : widget.data.end
+                                .subtract(const Duration(days: 1))))));
+        return;
+      }
       final names = <int?, String>{
         for (final e in widget.data.categories) e.id: e.name,
         for (final e in widget.data.categories)

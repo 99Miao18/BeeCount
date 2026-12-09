@@ -4,18 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:beecount_ui/beecount_ui.dart';
-import 'package:beecount_ui/status_pill.dart';
 import '../../l10n/app_localizations.dart';
 import 'mine/widgets/mine_profile.dart';
 import 'mine/bindings/mine_cloud.dart';
 import 'mine/bindings/mine_actions.dart';
 import '../../providers/github_star_provider.dart';
-import '../../providers/voxpop_poll_providers.dart';
 import '../../services/export/share_poster_service.dart';
 import '../../utils/website_urls.dart';
 import '../shared/widgets/feature_dot.dart';
 import '../settings/help_center_page.dart';
-import '../settings/poll_webview_page.dart';
 import '../settings/data_management_page.dart';
 import '../settings/appearance_settings_page.dart';
 import '../settings/smart_billing_page.dart';
@@ -23,6 +20,7 @@ import '../settings/automation_page.dart';
 import '../settings/about_page.dart';
 import '../report/annual_report_page.dart';
 import '../donation/donation_page.dart';
+import '../project/project_list_page.dart';
 
 class MinePage extends ConsumerWidget {
   const MinePage({super.key});
@@ -60,38 +58,6 @@ class MinePage extends ConsumerWidget {
         ]);
     final stars = ref.watch(githubStarCountProvider).valueOrNull ??
         githubStarFallbackCount;
-    final pollState = ref.watch(voxPopPollStateProvider);
-    final activePolls = pollState.activePolls();
-    final pendingPolls = pollState.pendingPolls();
-    Widget? pollEntryRow() {
-      if (activePolls.isEmpty) return null;
-      final subtitle = pendingPolls.length > 1
-          ? l.pollEntryPendingMulti(pendingPolls.length)
-          : pendingPolls.length == 1
-              ? pendingPolls.first.title
-              : l.pollEntryAllCompleted;
-      final trailing = pendingPolls.isNotEmpty
-          ? BeeStatusPill(
-              label: pendingPolls.length > 1
-                  ? l.pollBadgePendingCount(pendingPolls.length)
-                  : l.pollBadgeOngoing,
-              tone: BeeTone.warning,
-            )
-          : BeeStatusPill(
-              label: l.pollBadgeVoted,
-              tone: BeeTone.success,
-            );
-      return BeeMenuRow(
-        key: const ValueKey('mine-voxpop-polls'),
-        title: l.pollEntryTitle,
-        subtitle: subtitle,
-        leading: const BeeLineIcon('MessageSquare', size: 19),
-        trailing: trailing,
-        onTap: () => openVoxPopPollEntry(context, ref, activePolls),
-      );
-    }
-
-    final pollRow = pollEntryRow();
     return V4PageScaffold(
         profileHeaderSkin: true,
         backgroundColor: BeeCardTheme.of(context).canvas,
@@ -117,6 +83,8 @@ class MinePage extends ConsumerWidget {
                       () => open(const SmartBillingPage())),
                   row(l.dataManagement, l.dataManagementDesc, 'Database',
                       () => open(const DataManagementPage())),
+                  row(l.projectTitle, l.projectSubtitle, 'FolderOpen',
+                      () => open(const ProjectListPage())),
                   row(l.automation, l.automationDesc, 'Clock',
                       () => open(const AutomationPage())),
                   row(l.appearanceSettings, l.appearanceSettingsDesc, 'Palette',
@@ -124,7 +92,6 @@ class MinePage extends ConsumerWidget {
                       highlight: true)
                 ]),
                 group(l.v4MineHelpGroup, [
-                  if (pollRow != null) pollRow,
                   row(l.about, l.aboutDesc, 'Info',
                       () => open(const AboutPage())),
                   row(l.mineHelp, l.mineHelpSubtitle, 'CircleHelp', () async {

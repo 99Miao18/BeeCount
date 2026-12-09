@@ -9,68 +9,6 @@ class AppLocalizationsKo extends AppLocalizations {
   AppLocalizationsKo([String locale = 'ko']) : super(locale);
 
   @override
-  String agentQueryFlowCount(int count, String flow) {
-    return '$flow · $count transactions';
-  }
-
-  @override
-  String agentQueryOpenBills(String countLabel) {
-    return 'View $countLabel';
-  }
-
-  @override
-  String get agentQueryIncomeAndExpense => 'Income and expenses';
-
-  @override
-  String agentQueryTotalByDate(String date, String flow) {
-    return '$flow this month through $date';
-  }
-
-  @override
-  String get agentQueryBasis => 'Query details';
-
-  @override
-  String agentQueryReading(String scope) {
-    return 'Checking $scope…';
-  }
-
-  @override
-  String agentQueryThisMonthFlow(String flow) {
-    return 'this month’s $flow';
-  }
-
-  @override
-  String agentQueryReady(String countLabel) {
-    return 'Checked $countLabel. Preparing your answer…';
-  }
-
-  @override
-  String get agentQueryReadyPrivate => 'Results ready. Preparing your answer…';
-
-  @override
-  String agentQueryBasisRange(String start, String end) {
-    return '$start – $end';
-  }
-
-  @override
-  String get agentQueryStatsExcluded => 'Excludes internal transfers and bills excluded from statistics';
-
-  @override
-  String get agentQueryStatsIncluded => 'Includes bills marked as excluded from statistics. Internal transfers are excluded.';
-
-  @override
-  String get agentQueryRetained => 'The explanation was interrupted. Your checked results are available.';
-
-  @override
-  String get agentQueryResume => 'Continue explanation';
-
-  @override
-  String get agentQueryRetry => 'Retry query';
-
-  @override
-  String get agentQueryReadFailed => 'The ledger query did not finish';
-
-  @override
   String get agentEvidenceScope => 'Query scope';
 
   @override
@@ -620,21 +558,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get widgetToday => 'Today';
 
   @override
-  String get widgetFrequentCategories => 'Frequent categories';
-
-  @override
-  String get widgetNoFrequentCategories => 'No frequent categories';
-
-  @override
-  String get widgetAccountBalances => 'Account balances';
-
-  @override
-  String get widgetSpendingShare => 'Share of spending';
-
-  @override
-  String get widgetAddExpense => 'Add expense';
-
-  @override
   String get widgetQuickAddLabel => 'Add';
 
   @override
@@ -1111,6 +1034,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get categoryIconGroupOtherIncome => 'Other Income';
+
+  @override
+  String get categoryIconGroupColorful => 'Colorful';
 
   @override
   String get categoryGenerateDefault => '기본 카테고리 생성';
@@ -2090,27 +2016,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get mineFeedbackSubtitle => '문제나 제안 사항을 알려주세요';
-
-  @override
-  String get feedbackChooseType => 'Choose a feedback type';
-
-  @override
-  String get feedbackBug => 'Bug report';
-
-  @override
-  String get feedbackQuestion => 'Usage question';
-
-  @override
-  String get feedbackFeature => 'Feature request';
-
-  @override
-  String get feedbackBugHint => 'Report a crash, error, or unexpected result';
-
-  @override
-  String get feedbackQuestionHint => 'Ask how to use an existing feature';
-
-  @override
-  String get feedbackFeatureHint => 'Suggest a new feature or an improvement';
 
   @override
   String get mineHelp => '도움말';
@@ -4493,7 +4398,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get widgetGalleryQuickAddTitle => 'Quick Add';
 
   @override
-  String get widgetGalleryQuickAddDesc => 'See your frequent categories and tap to add an expense.';
+  String get widgetGalleryQuickAddDesc => 'One-tap entry for your frequent categories';
 
   @override
   String get widgetGalleryBudgetDesc => 'Track your budget progress at a glance';
@@ -5267,69 +5172,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get logCenterCopied => '클립보드에 복사되었습니다';
 
   @override
-  String get logCenterErrors => 'Errors';
-
-  @override
-  String get logCenterNoErrors => 'No error logs';
-
-  @override
-  String logCenterOtherLogs(int count) {
-    return 'Other log entries: $count';
-  }
-
-  @override
-  String get logCenterNoMatches => 'No logs match these filters';
-
-  @override
-  String get logCenterViewAll => 'View all logs';
-
-  @override
-  String logCenterSearchAll(int count) {
-    return 'Search all logs ($count)';
-  }
-
-  @override
-  String get logCenterResetFilters => 'Reset filters and view all';
-
-  @override
-  String get logShareTitle => 'Share logs';
-
-  @override
-  String logShareScope(int count) {
-    return 'All $count log entries will be shared as recorded.';
-  }
-
-  @override
-  String get logShareOriginalHint => 'Original logs may include email addresses, transaction details or server addresses.';
-
-  @override
-  String get logSharePreview => 'File preview';
-
-  @override
-  String get logShareFullscreen => 'Full screen';
-
-  @override
-  String get logShareSend => 'Share TXT file';
-
-  @override
-  String get logSharePreparing => 'Preparing file…';
-
-  @override
-  String get logShareLoadFailed => 'Couldn’t prepare the log file.';
-
-  @override
-  String get logShareFailed => 'Couldn’t open the share sheet. Retry or save this file.';
-
-  @override
-  String get logShareSaveFile => 'Save file';
-
-  @override
-  String get logShareSaveFailed => 'Couldn’t save the file. You can try again.';
-
-  @override
-  String get logShareSubject => 'BeeCount logs';
-
-  @override
   String get configImportExportTitle => '설정 가져오기/내보내기';
 
   @override
@@ -5821,11 +5663,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get agentRecordIncomplete => 'The transaction details are incomplete. Please include an amount and purpose, then try again.';
-
-  @override
-  String agentRecordChooseSubcategory(String parent, String choices) {
-    return 'No entries were saved. Please add one of these $parent categories to your original request and send it again: $choices.';
-  }
 
   @override
   String agentRecordCreated(int count) {
@@ -7312,16 +7149,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get budgetSetupAction => '설정하기';
 
   @override
-  String cloudSyncPushConflicts(int count) {
-    return 'Cloud retained its version for $count conflicting edit(s).';
-  }
-
-  @override
-  String cloudSyncPushUnconfirmed(int count) {
-    return '$count change(s) have not been confirmed and remain queued.';
-  }
-
-  @override
   String get syncHealthTitle => '동기화 상태';
 
   @override
@@ -7394,17 +7221,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get syncHealthRowUnpushed => '업로드 대기 중';
-
-  @override
-  String syncHealthRecentConflicts(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'In the past 7 days, Cloud could not accept $count local edits because of version conflicts.',
-      one: 'In the past 7 days, Cloud could not accept 1 local edit because of a version conflict.',
-    );
-    return '$_temp0';
-  }
 
   @override
   String syncHealthValue(int local, int remote) {
@@ -9830,6 +9646,75 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String transactionMoveRemapCleared(int cleared) {
+    String _temp0 = intl.Intl.pluralLogic(
+      cleared,
+      locale: localeName,
+      other:
+          '$cleared transactions have no category of the same name in the target ledger and are now uncategorized',
+      one:
+          '1 transaction has no category of the same name in the target ledger and is now uncategorized',
+    );
+    return '$_temp0';
+  }
+  @override
+  String get projectTitle => 'Projects';
+
+  String get projectSubtitle => 'Group spending by project';
+
+  String get projectEmptyTitle => 'No projects yet';
+
+  String get projectEmptySubtitle => 'Group the bills of a trip or a job into one project';
+
+  String get projectCreateTitle => 'New project';
+
+  String get projectEditTitle => 'Edit project';
+
+  String get projectNameLabel => 'Project name';
+
+  String get projectNameHint => 'e.g. Yunnan trip';
+
+  String get projectNameRequired => 'Enter a project name';
+
+  String get projectCreateSuccess => 'Project created';
+
+  String get projectUpdateSuccess => 'Project updated';
+
+  String get projectDeleteConfirmTitle => 'Delete project';
+
+  String projectDeleteConfirmMessage(String name) {
+    return 'Delete project "${name}"? Its transactions are kept and only lose the project link.';
+  }
+
+  String get projectForeignNotice => 'Includes bills in other currencies; totals are summed in their original currency';
+
+  @override
+  String get projectPickTitle => '프로젝트 선택';
+
+  @override
+  String get projectClearSelection => '프로젝트 없음';
+
+  @override
+  String get projectSectionActive => '진행 중';
+
+  @override
+  String get projectSectionEnded => '종료됨';
+
+  @override
+  String projectDays(int days) {
+    return '$days일';
+  }
+
+  @override
+  String get projectAll => '전체 프로젝트';
+
+  @override
+  String get projectEndedHint => '마지막 거래가 30일을 넘으면 자동으로 이곳으로 이동합니다';
+
+  @override
+  String get projectScopeHint => '프로젝트는 가계부별로 분리됩니다. 다른 가계부로 전환하면 해당 가계부의 프로젝트만 표시됩니다';
+
+  @override
   String get transactionMoveChanged => 'The ledger or selected transactions changed. Refresh and select again.';
 
   @override
@@ -9921,1135 +9806,4 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get cloudRecurringSyncFirst => 'Sync this ledger before transferring its rules.';
-
-  @override
-  String get aiChatNavigation => 'Conversation options';
-
-  @override
-  String get aiChatNew => 'New conversation';
-
-  @override
-  String get aiChatHistory => 'Past conversations';
-
-  @override
-  String get aiChatNoHistory => 'No earlier conversations in this ledger yet.';
-
-  @override
-  String get aiChatPermissionsDepth => 'Permissions and execution depth';
-
-  @override
-  String get aiChatClearCurrent => 'Clear this conversation';
-
-  @override
-  String get aiChatAnswerActions => 'Answer options';
-
-  @override
-  String get aiChatCopyAnswer => 'Copy answer';
-
-  @override
-  String get aiChatAskAgain => 'Ask again';
-
-  @override
-  String get aiChatRepeatQuery => 'Run with the same filters';
-
-  @override
-  String aiChatCheckedCount(int count) {
-    return 'Checked $count ledger queries';
-  }
-
-  @override
-  String get aiChatQueryProcess => 'Execution details';
-
-  @override
-  String get aiChatWriteAccess => 'Bookkeeping permission';
-
-  @override
-  String get aiChatWriteQuestion => 'Save this entry to your ledger?';
-
-  @override
-  String get aiChatConfirmWrite => 'Confirm entry';
-
-  @override
-  String get aiChatWriteCancelled => 'Cancelled. No entry was saved.';
-
-  @override
-  String get aiChatInterrupted => 'Answer interrupted';
-
-  @override
-  String get aiChatStopped => 'Answer stopped';
-
-  @override
-  String get aiChatHiddenMessage => 'Message hidden in privacy mode';
-
-  @override
-  String get aiChatReceiptView => 'View this entry';
-
-  @override
-  String get aiChatReplyDetails => 'Read the full answer';
-
-  @override
-  String get agentAnswerIncomeExpense => 'Income and expenses';
-
-  @override
-  String agentAnswerMonthBalance(String month) {
-    return '$month balance';
-  }
-
-  @override
-  String get agentAnswerAccountBreakdown => 'Spending by account';
-
-  @override
-  String get agentAnswerLowerExpense => 'Spent less than the previous period';
-
-  @override
-  String get agentAnswerHigherExpense => 'Spent more than the previous period';
-
-  @override
-  String get agentAnswerEqualExpense => 'Spending matched the previous period';
-
-  @override
-  String get agentAnswerUnassignedAccount => 'No account assigned';
-
-  @override
-  String agentAnswerTransferNote(int count) {
-    return '$count internal transfers excluded from income and expenses.';
-  }
-
-  @override
-  String get agentAnswerFrozenBill => 'Bill at the time of the answer';
-
-  @override
-  String get agentAnswerCurrentBill => 'View current bill';
-
-  @override
-  String get agentAnswerBillChanged => 'The bill has changed since this answer.';
-
-  @override
-  String get agentAnswerBillGone => 'The original bill is no longer in this ledger. Its recorded values are shown here.';
-
-  @override
-  String get agentAnswerCurrentAmount => 'Current amount';
-
-  @override
-  String get agentAnswerCurrentAccount => 'Current account';
-
-  @override
-  String get agentAnswerLegacyEvidence => 'This older answer saved its filters only. You can use them to look up the current bills.';
-
-  @override
-  String get agentAnswerLookupCurrent => 'Look up current bills';
-
-  @override
-  String get agentAnswerCurrentResults => 'Current bills matching the original filters';
-
-  @override
-  String get agentAnswerSnapshotUnavailable => 'The saved evidence could not be read.';
-
-  @override
-  String get aiChatStartTitle => 'What would you like to explore?';
-
-  @override
-  String get aiChatStartExpense => 'Spending this period';
-
-  @override
-  String aiChatStartExpenseCount(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count expenses',
-      one: '1 expense',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get aiChatStartTrend => 'Spending trend';
-
-  @override
-  String get aiChatStartReview => 'Review this period';
-
-  @override
-  String aiChatStartReviewPrompt(String start, String end) {
-    return 'Review the income and spending in this ledger from $start through $end.';
-  }
-
-  @override
-  String get aiChatStartTopics => 'You could also ask';
-
-  @override
-  String get aiChatStartFood => 'Which accounts paid for dining?';
-
-  @override
-  String aiChatStartFoodPrompt(String start, String end) {
-    return 'Which accounts paid for dining in this ledger from $start through $end, and how much did each spend?';
-  }
-
-  @override
-  String get aiChatStartCompare => 'How did spending change from the previous period?';
-
-  @override
-  String aiChatStartComparePrompt(String start, String end) {
-    return 'Compare spending in this ledger from $start through $end with the corresponding dates in the previous period.';
-  }
-
-  @override
-  String get aiChatStartShopping => 'How much went to shopping?';
-
-  @override
-  String aiChatStartShoppingPrompt(String start, String end) {
-    return 'How much did this ledger spend on shopping from $start through $end?';
-  }
-
-  @override
-  String get aiChatStartRecord => 'Record a lunch expense';
-
-  @override
-  String get aiChatStartRecordDraft => 'Record a lunch expense of ';
-
-  @override
-  String get aiChatStartNoBills => 'Start with your first transaction';
-
-  @override
-  String get aiChatStartNoBillsDetail => 'This ledger has no transactions yet. Enter an amount and what it was for to record your first expense.';
-
-  @override
-  String get aiChatStartNoModel => 'Select a text model first';
-
-  @override
-  String get aiChatStartNoModelDetail => 'Connect a text service so the assistant can understand your questions and use ledger tools.';
-
-  @override
-  String get aiChatStartModelSettings => 'Open AI service settings';
-
-  @override
-  String get aiChatStartLoadError => 'The ledger overview could not load';
-
-  @override
-  String get aiChatStartLoading => 'Loading your ledger…';
-
-  @override
-  String get aiChatStartQuickActions => 'Quick actions';
-
-  @override
-  String get aiChatComposerHint => 'Ask about your ledger…';
-
-  @override
-  String get aiChatRetryAnswer => 'Retry';
-
-  @override
-  String get aiChatPreviousPeriod => 'What about last month?';
-
-  @override
-  String get aiChatDiningAccounts => 'Dining by account';
-
-  @override
-  String agentAnswerSnapshotLimit(int saved, int total) {
-    return 'Saved the latest $saved of $total matching bills at the time of the answer.';
-  }
-
-  @override
-  String get aiChatComposerUnconfigured => 'Set up a text model to ask…';
-
-  @override
-  String get aiChatAssistantName => 'AI Assistant';
-
-  @override
-  String skinCollectionCount(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count-skin collection',
-      one: '1-skin collection',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String skinOwnedCollectionCount(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count skins',
-      one: '1 skin',
-    );
-    return 'Owned · $_temp0';
-  }
-
-  @override
-  String skinUnlockPack(int count, String price) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count skins',
-      one: '1 skin',
-    );
-    return 'Unlock $_temp0 · $price';
-  }
-
-  @override
-  String skinRestoreOwned(String names) {
-    return 'Purchases restored for $names.';
-  }
-
-  @override
-  String skinRestoreMissingPack(String name) {
-    return 'No purchase was found for $name. Check with the Apple Account used to buy it.';
-  }
-
-  @override
-  String get skinRedeemDetails => 'Enter an offer code in the App Store sheet to unlock the collection it covers.';
-
-  @override
-  String get skinPreviewExpand => 'Full-screen preview';
-
-  @override
-  String get skinPreviewLedger => 'Sample ledger';
-
-  @override
-  String get skinPreviewLight => 'Light';
-
-  @override
-  String get skinPreviewDark => 'Dark';
-
-  @override
-  String get skinPreviewLunch => 'Lunch';
-
-  @override
-  String get skinPreviewMetro => 'Subway';
-
-  @override
-  String get skinPreviewCoffee => 'Coffee';
-
-  @override
-  String get skinPreviewIncome => 'Freelance income';
-
-  @override
-  String get cloudVersionRecommendCloudTitle => 'Upgrade BeeCount Cloud';
-
-  @override
-  String get cloudVersionRequireCloudTitle => 'BeeCount Cloud Upgrade Required';
-
-  @override
-  String get cloudVersionRecommendAppTitle => 'Update BeeCount App';
-
-  @override
-  String get cloudVersionRequireAppTitle => 'BeeCount App Update Required';
-
-  @override
-  String get cloudVersionHomePauseCloudTitle => 'Sync Paused · Upgrade Cloud';
-
-  @override
-  String get cloudVersionHomePauseAppTitle => 'Sync Paused · Update App';
-
-  @override
-  String cloudVersionRecommendCloudDesc(String target) {
-    return 'Your Cloud server is below the recommended v$target+ for this App. Some new features or sync improvements may not work as expected.';
-  }
-
-  @override
-  String cloudVersionRequireCloudDesc(String target) {
-    return 'Your Cloud server is below the minimum required v$target+. Cloud sync is paused to avoid sync errors, while local bookkeeping continues normally.';
-  }
-
-  @override
-  String cloudVersionRecommendAppDesc(String target) {
-    return 'Your Cloud server is running a newer version. Update BeeCount App to v$target+ for the best matched experience.';
-  }
-
-  @override
-  String cloudVersionRequireAppDesc(String server, String target) {
-    return 'Cloud v$server requires BeeCount App v$target+. Cloud sync is paused while local bookkeeping continues normally.';
-  }
-
-  @override
-  String cloudVersionHomeRecommendCloudDesc(String server, String target) {
-    return 'Connected to Cloud v$server. Upgrade to v$target+ to match this App version.';
-  }
-
-  @override
-  String cloudVersionHomePauseCloudDesc(String server, String target) {
-    return 'Cloud v$server is below minimum v$target. Local bookkeeping still works and will sync after upgrading.';
-  }
-
-  @override
-  String cloudVersionHomeRecommendAppDesc(String server, String target) {
-    return 'Cloud is now v$server. Update BeeCount App to v$target+ to stay matched.';
-  }
-
-  @override
-  String cloudVersionHomePauseAppDesc(String server, String target) {
-    return 'Cloud v$server requires App v$target+. Local bookkeeping still works and will resume after updating.';
-  }
-
-  @override
-  String cloudVersionChipMinCloud(String version) {
-    return 'Min Cloud v$version+';
-  }
-
-  @override
-  String cloudVersionChipRecCloud(String version) {
-    return 'Rec Cloud v$version+';
-  }
-
-  @override
-  String cloudVersionChipMinApp(String version) {
-    return 'Min App v$version+';
-  }
-
-  @override
-  String cloudVersionChipRecApp(String version) {
-    return 'Rec App v$version+';
-  }
-
-  @override
-  String get cloudVersionRecheckAction => 'Re-check';
-
-  @override
-  String get cloudVersionUpgradeGuideAction => 'Upgrade guide';
-
-  @override
-  String get cloudVersionGoUpdateAction => 'Update app';
-
-  @override
-  String get cloudVersionViewAction => 'Details';
-
-  @override
-  String get cloudVersionDismissAction => 'Got it';
-
-  @override
-  String get cloudVersionUseOfflineAction => 'Use offline';
-
-  @override
-  String get cloudVersionBadgeRecommend => 'Upgrade advised';
-
-  @override
-  String get cloudVersionBadgeOutdated => 'Outdated';
-
-  @override
-  String get cloudVersionBadgeUpdateApp => 'Update app';
-
-  @override
-  String get cloudVersionSyncPausedCloud => 'Sync paused · Upgrade Cloud';
-
-  @override
-  String get cloudVersionSyncPausedApp => 'Sync paused · Update App';
-
-  @override
-  String get cloudVersionMatchedShort => 'Matched';
-
-  @override
-  String cloudVersionRecheckMatched(String version) {
-    return 'Connected to Cloud v$version, versions matched';
-  }
-
-  @override
-  String get cloudVersionRecheckStillMismatch => 'Versions still mismatch. Please upgrade and try again.';
-
-  @override
-  String get cloudVersionRecheckFailed => 'Unable to reach server. Check your network and try again.';
-
-  @override
-  String cloudTestSuccessVersionMatched(String version) {
-    return 'Connected · BeeCount Cloud v$version (matched with current App)';
-  }
-
-  @override
-  String cloudTestVersionRecommendCloud(String version, String target) {
-    return 'Connected to BeeCount Cloud v$version, below recommended v$target. Upgrading the server is advised, though you can still save and use it.';
-  }
-
-  @override
-  String cloudTestVersionRequireCloud(String version, String target) {
-    return 'Reached BeeCount Cloud v$version, below minimum required v$target. Please upgrade the server before syncing.';
-  }
-
-  @override
-  String cloudTestVersionRecommendApp(String version, String target) {
-    return 'Connected to BeeCount Cloud v$version. This server recommends BeeCount App v$target+.';
-  }
-
-  @override
-  String cloudTestVersionRequireApp(String version, String target) {
-    return 'Reached BeeCount Cloud v$version, which requires BeeCount App v$target+. Please update the app before syncing.';
-  }
-
-  @override
-  String get accountsEmptyTitle => 'Track your assets & liabilities';
-
-  @override
-  String get accountsEmptyDescription => 'Add your everyday accounts to see net worth, balance trends, and multi-currency breakdown.';
-
-  @override
-  String get accountsEmptyAction => 'Add your first account';
-
-  @override
-  String get headerSkinGroupCommunity => 'Community Collection';
-
-  @override
-  String get headerSkinCommunityWoodblockLamp => 'Celadon Lamp';
-
-  @override
-  String get headerSkinCommunityHoneyJar => 'Sunlit Honey';
-
-  @override
-  String get headerSkinCommunityStarlitHive => 'Starlit Pavilion';
-
-  @override
-  String get githubCommunityTitle => 'GitHub Community';
-
-  @override
-  String get githubRateLimitUpdateHint => 'Anonymous GitHub API requests hit the 60/hr rate limit. Add a read-only GitHub token to raise it to 5,000/hr.';
-
-  @override
-  String get githubConfigureTokenAction => 'Set Token';
-
-  @override
-  String get githubAboutEntrySubtitleWithUpdate => 'Add a read-only token to lift update rate limits and unlock honors';
-
-  @override
-  String get githubAboutEntrySubtitleCommunityOnly => 'Link a read-only token to view ecosystem contributions & honors';
-
-  @override
-  String get githubAboutEntryExpired => 'Token expired — tap to update';
-
-  @override
-  String get githubUpdateBoostedSubtitle => 'GitHub Token active (5,000 req/hr)';
-
-  @override
-  String get githubTokenSetupTitle => 'Personal Access Token (PAT)';
-
-  @override
-  String get githubTokenExpiredTitle => 'Token Expired';
-
-  @override
-  String get githubTokenExpiredTag => 'Needs update';
-
-  @override
-  String get githubQuotaAnonTag => 'Anon 60/h';
-
-  @override
-  String get githubTokenSetupDescWithUpdate => 'Enter a zero-scope (public read-only) GitHub token to avoid 403 update rate limits and verify your contributions & donations across all BeeCount repos.';
-
-  @override
-  String get githubTokenSetupDescCommunityOnly => 'Enter a zero-scope (public read-only) GitHub token to verify your contributions across BeeCount repositories and unlock community honors.';
-
-  @override
-  String githubTokenExpiredDesc(String token) {
-    return 'The saved token $token has expired or been revoked. Replace or clear it below.';
-  }
-
-  @override
-  String get githubTokenInputLabel => 'GitHub Personal Access Token';
-
-  @override
-  String get githubTokenVerifyAndSave => 'Verify & Save';
-
-  @override
-  String get githubTokenVerifying => 'Verifying...';
-
-  @override
-  String get githubTokenVerifySuccess => 'GitHub account verified';
-
-  @override
-  String get githubTokenCreateAction => 'Create';
-
-  @override
-  String get githubTokenSecurityNote => 'Stored locally on this device only. No write scopes required. Never synced to cloud, exported, or logged.';
-
-  @override
-  String get githubTokenInvalidError => 'Invalid or expired token (HTTP 401/403). Please check and try again.';
-
-  @override
-  String get githubRateLimitedError => 'GitHub API rate limit reached. Please try again later.';
-
-  @override
-  String get githubNetworkError => 'Unable to reach GitHub. Please check your network and try again.';
-
-  @override
-  String get githubRefreshAction => 'Refresh';
-
-  @override
-  String get githubRefreshSuccess => 'Community stats & quota refreshed';
-
-  @override
-  String get githubBenefitsTitle => 'What You Unlock';
-
-  @override
-  String get githubBenefitQuotaTitle => 'Update check API quota';
-
-  @override
-  String get githubBenefitReposTitle => 'Ecosystem contributions';
-
-  @override
-  String get githubBenefitReposValue => '6 linked repos';
-
-  @override
-  String get githubBenefitDonationTitle => 'Donation recognition';
-
-  @override
-  String get githubBenefitDonationValue => 'Matched via supporters list';
-
-  @override
-  String get githubBenefitRewardsTitle => 'Community honors & skins';
-
-  @override
-  String get githubBenefitRewardsValue => 'Halo · Skins · Poster seal';
-
-  @override
-  String get githubStarredMain => 'Starred BeeCount';
-
-  @override
-  String get githubNotStarredMain => 'Not starred yet';
-
-  @override
-  String get githubApiQuotaLabel => 'API Rate Limit (resets hourly)';
-
-  @override
-  String get githubContributionsTitle => 'Ecosystem Contributions';
-
-  @override
-  String githubReposCoverage(int active, int total) {
-    return '$active / $total repos';
-  }
-
-  @override
-  String get githubStatCommits => 'Commits';
-
-  @override
-  String get githubStatMergedPrs => 'Merged PRs';
-
-  @override
-  String get githubStatIssues => 'Issues';
-
-  @override
-  String get githubContributionsEmpty => 'No commits, PRs, or issues found yet across BeeCount repositories.';
-
-  @override
-  String get githubDonationTitle => 'Project Support';
-
-  @override
-  String get githubDonationVerified => 'Verified';
-
-  @override
-  String get githubDonationThanks => 'Thank you for supporting BeeCount — every contribution helps the project grow steadily.';
-
-  @override
-  String get githubMaintainerHonorNote => 'Project maintainer privilege: full Hive Co-Creator honors and all community skins unlocked.';
-
-  @override
-  String githubDonationNotFound(String login) {
-    return '@$login was not found in the supporters list yet.';
-  }
-
-  @override
-  String get githubDonationRegisterAction => 'Donated? Register on GitHub';
-
-  @override
-  String get githubRewardsTitle => 'Community Rewards';
-
-  @override
-  String githubRewardsOpenSkins(int count) {
-    return 'View skins ($count)';
-  }
-
-  @override
-  String get githubRewardHaloTitle => 'Profile Avatar Halo & Badge';
-
-  @override
-  String get githubRewardHaloDesc => 'Display your honor ring and pill badge on the Mine screen';
-
-  @override
-  String get githubRewardGreetingTitle => 'Community Greeting Subtitle';
-
-  @override
-  String get githubRewardGreetingDesc => 'Replace the default Mine slogan with a personal thank-you line';
-
-  @override
-  String get githubRewardPosterChopTitle => 'Share Poster Ink Seal';
-
-  @override
-  String get githubRewardPosterChopDesc => 'Stamp your minimalist woodblock seal onto exported share cards & annual reports';
-
-  @override
-  String get githubRewardPosterChopPreview => 'Preview on exported posters';
-
-  @override
-  String get githubCurrentTokenLabel => 'Saved Token (Local Only)';
-
-  @override
-  String get githubUnbindAction => 'Unlink';
-
-  @override
-  String get githubUnbindTitle => 'Unlink GitHub Token';
-
-  @override
-  String get githubUnbindMessage => 'This removes the locally saved token and resets any active community skins or honor decorations.';
-
-  @override
-  String get githubUnbindConfirm => 'Unlink';
-
-  @override
-  String get githubUnboundToast => 'GitHub token cleared';
-
-  @override
-  String get githubSkinLockedHintIOS => 'Community Honor Exclusive';
-
-  @override
-  String get githubSkinUnlockAction => 'Unlock in Community';
-
-  @override
-  String get githubTierCoCreator => 'Hive Co-Creator';
-
-  @override
-  String get githubTierCoreContributor => 'Core Bee';
-
-  @override
-  String get githubTierBuilder => 'Hive Builder';
-
-  @override
-  String get githubTierHiveGuardian => 'Hive Guardian';
-
-  @override
-  String get githubTierGoldPatron => 'Gold Patron';
-
-  @override
-  String get githubTierSupporter => 'Supporter';
-
-  @override
-  String get githubTierStargazer => 'Stargazer';
-
-  @override
-  String githubGreetingMaintainer(String login) {
-    return 'Creator of BeeCount · @$login';
-  }
-
-  @override
-  String githubGreetingCoCreator(int commits, String amount) {
-    return 'Co-creating BeeCount · $commits commits · ¥$amount supported';
-  }
-
-  @override
-  String githubGreetingContributor(int commits, int prs) {
-    return 'Thank you for contributing · $commits commits · $prs PRs';
-  }
-
-  @override
-  String githubGreetingSupporter(String tier) {
-    return 'Thank you for your warm support · $tier';
-  }
-
-  @override
-  String get githubGreetingStargazer => 'Thanks for starring BeeCount';
-
-  @override
-  String get mineProfileBindGitHub => 'Link GitHub';
-
-  @override
-  String get mineProfileBindGitHubSubtitle => 'Unlock open-source badges, halos & skins';
-
-  @override
-  String get githubHonorTiersAction => 'Honor Tiers';
-
-  @override
-  String get githubHonorTiersTitle => 'Community Honor Tiers';
-
-  @override
-  String get githubHonorTiersSubtitle => 'Earned through code contributions and project support; unlocks matching halos, badges, poster chops, and skins.';
-
-  @override
-  String get githubHonorTierCurrentHighest => 'Current · Highest Tier';
-
-  @override
-  String get githubHonorTierCurrent => 'Current Tier';
-
-  @override
-  String get githubHonorTierUnlocked => 'Unlocked';
-
-  @override
-  String get githubHonorRuleStargazer => 'Star the main repo TNT-Likely/BeeCount';
-
-  @override
-  String get githubHonorRuleBuilder => '≥1 commit or ≥1 merged PR across the 6 ecosystem repos (Issues excluded)';
-
-  @override
-  String get githubHonorRuleCoreContributor => '≥5 merged PRs, ≥20 commits, or code across ≥2 repos';
-
-  @override
-  String get githubHonorRuleSupporter => 'Total support > ¥0 (matched in supporters registry)';
-
-  @override
-  String get githubHonorRuleGoldPatron => 'Total support ≥ ¥50';
-
-  @override
-  String get githubHonorRuleHiveGuardian => 'Total support ≥ ¥150';
-
-  @override
-  String get githubHonorRuleCoCreator => 'Both code contribution & support, or project maintainer (highest tier)';
-
-  @override
-  String get githubHonorRewardStargazer => 'Dotted star ring · Stargazer badge';
-
-  @override
-  String get githubHonorRewardCode => 'Celadon/Indigo halo · Woodblock Lamp skin · Contributor chop';
-
-  @override
-  String get githubHonorRewardDonation => 'Amber gold halo · Honey Jar skin · Supporter chop';
-
-  @override
-  String get githubHonorRewardCoCreator => 'Double crown halo · All 3 collector skins · Vermilion Co-Creator chop';
-
-  @override
-  String get v4InsightsCustomRangeTitle => 'Custom range';
-
-  @override
-  String get v4InsightsCustomPresets => 'Quick presets';
-
-  @override
-  String get v4InsightsCustomDates => 'Start & end date';
-
-  @override
-  String get v4InsightsCustomStartDate => 'Start date';
-
-  @override
-  String get v4InsightsCustomEndDate => 'End date';
-
-  @override
-  String get v4InsightsCustomApply => 'Apply';
-
-  @override
-  String get v4InsightsPresetLast7Days => 'Last 7d';
-
-  @override
-  String get v4InsightsPresetLast30Days => 'Last 30d';
-
-  @override
-  String get v4InsightsPresetThisQuarter => 'This quarter';
-
-  @override
-  String get v4InsightsPresetLastQuarter => 'Last quarter';
-
-  @override
-  String get v4InsightsPresetLast6Months => 'Last 6m';
-
-  @override
-  String get v4InsightsPresetLastYear => 'Last 1y';
-
-  @override
-  String v4InsightsCustomSpanDays(int count) {
-    return '$count days';
-  }
-
-  @override
-  String v4InsightsCustomHintDay(int count) {
-    return '$count days · Daily trend';
-  }
-
-  @override
-  String v4InsightsCustomHintMonth(int count) {
-    return '$count days · Monthly trend';
-  }
-
-  @override
-  String v4InsightsCustomHintYear(int count) {
-    return '$count days · Yearly trend';
-  }
-
-  @override
-  String get v4InsightsCustomInvalidOrder => 'Start date cannot be after end date';
-
-  @override
-  String get v4InsightsCustomFutureDate => 'End date cannot be after today';
-
-  @override
-  String get v4InsightsBucketDay => 'Daily';
-
-  @override
-  String get v4InsightsBucketMonth => 'Monthly';
-
-  @override
-  String get v4InsightsBucketYear => 'Yearly';
-
-  @override
-  String get v4InsightsAverageCustomDays => 'Uses elapsed days in the custom range up to today, including days without entries. Future dates are excluded.';
-
-  @override
-  String get v4InsightsCustomPosterSubtitle => 'Custom range summary';
-
-  @override
-  String get pollEntryTitle => 'Product Polls';
-
-  @override
-  String pollEntryPendingMulti(int count) {
-    return '$count active surveys · Share your thoughts';
-  }
-
-  @override
-  String get pollEntryAllCompleted => 'All surveys completed · View anytime';
-
-  @override
-  String get pollBadgeOngoing => 'Active';
-
-  @override
-  String pollBadgePendingCount(int count) {
-    return '$count to vote';
-  }
-
-  @override
-  String get pollBadgePending => 'Open';
-
-  @override
-  String get pollBadgeVoted => 'Voted';
-
-  @override
-  String get pollBannerAction => 'Vote';
-
-  @override
-  String pollBannerMetaMulti(int count) {
-    return 'Official poll · $count active';
-  }
-
-  @override
-  String get pollBannerMetaLongTerm => 'Official poll · Always open';
-
-  @override
-  String pollBannerMetaDeadline(String date) {
-    return 'Official poll · Closes $date';
-  }
-
-  @override
-  String pollSheetTitle(int count) {
-    return 'Active polls ($count)';
-  }
-
-  @override
-  String get pollMetaLongTerm => 'Always open';
-
-  @override
-  String pollMetaDeadline(String date) {
-    return 'Closes $date';
-  }
-
-  @override
-  String get pollLoadFailed => 'Unable to load the poll. Check your network or open it in your browser.';
-
-  @override
-  String get creditStatementDueTitle => 'Statement due';
-
-  @override
-  String creditStatementBilledRange(String range) {
-    return '$range · Billed';
-  }
-
-  @override
-  String creditStatementDatesShort(String billingDate, String dueDate) {
-    return 'Bill $billingDate · Due $dueDate';
-  }
-
-  @override
-  String creditStatementBillDateOnly(String billingDate) {
-    return 'Bill $billingDate';
-  }
-
-  @override
-  String creditStatementDatesMonthly(int billingDay, int dueDay) {
-    return 'Statement day $billingDay · Due day $dueDay';
-  }
-
-  @override
-  String creditStatementBillingDayOnly(int billingDay) {
-    return 'Statement day $billingDay';
-  }
-
-  @override
-  String creditStatementDaysLeft(int days) {
-    return '${days}d left';
-  }
-
-  @override
-  String get creditStatementDueTodayShort => 'Due today';
-
-  @override
-  String get creditStatementPaidOff => 'Paid off';
-
-  @override
-  String get creditStatementDetailsShort => 'Details';
-
-  @override
-  String creditStatementUnbilledHint(String amount) {
-    return 'Unbilled spending $amount (next cycle)';
-  }
-
-  @override
-  String get creditStatementNoUnbilledHint => 'No new unbilled spending since statement date';
-
-  @override
-  String get creditStatementRuleButton => 'Rule';
-
-  @override
-  String get creditStatementExpandBreakdown => 'Show statement breakdown';
-
-  @override
-  String get creditStatementCollapseBreakdown => 'Hide statement breakdown';
-
-  @override
-  String get creditStatementCarryover => 'Previous carryover';
-
-  @override
-  String get creditStatementOpeningOverpayment => 'Opening credit';
-
-  @override
-  String get creditStatementCycleExpense => 'Cycle spending';
-
-  @override
-  String get creditStatementCashOutSublabel => 'Includes cash advance / transfer out';
-
-  @override
-  String get creditStatementCashOutBadge => 'Noted';
-
-  @override
-  String get creditStatementCycleRefund => 'Cycle refunds';
-
-  @override
-  String get creditStatementCycleRepayment => 'Cycle repayments';
-
-  @override
-  String get creditStatementTotalDue => 'Total statement due';
-
-  @override
-  String get creditStatementRuleSummaryPrefix => 'Rule: ';
-
-  @override
-  String get creditStatementRuleModify => 'Edit';
-
-  @override
-  String get creditStatementDisclaimer => 'Estimated from recorded transactions and statement day. Post-statement spending and repayments roll into the next cycle; refer to your bank statement.';
-
-  @override
-  String get creditStatementLoadFailed => 'Failed to load statement';
-
-  @override
-  String get creditStatementLoadFailedDetail => 'Total debt is unaffected. Retry to recalculate the local billing cycle.';
-
-  @override
-  String get creditBillingDayRuleTitle => 'Statement-day transactions';
-
-  @override
-  String get creditBillingDayRuleNextCycle => 'Next cycle (default)';
-
-  @override
-  String get creditBillingDayRuleCurrentCycle => 'Current cycle';
-
-  @override
-  String get creditBillingDayRuleNextCycleShort => 'Statement day counts toward next cycle';
-
-  @override
-  String get creditBillingDayRuleCurrentCycleShort => 'Statement day counts toward current cycle';
-
-  @override
-  String get creditBillingDayRuleNeedDay => 'Select a statement day first to configure same-day attribution.';
-
-  @override
-  String creditBillingDayRuleNextCycleDesc(int day) {
-    return 'Transactions on day $day are counted in the next billing cycle (standard for most banks).';
-  }
-
-  @override
-  String creditBillingDayRuleCurrentCycleDesc(int day) {
-    return 'Transactions on day $day are counted in the current billing cycle.';
-  }
-
-  @override
-  String get creditDetailLimitAndAccount => 'Credit & Account';
-
-  @override
-  String get creditDetailAccountInfo => 'Account Info';
-
-  @override
-  String creditDetailUsedPercent(String percent) {
-    return '$percent used';
-  }
-
-  @override
-  String get creditDetailTotalDebtNetWorth => 'Total Debt (in Net Worth)';
-
-  @override
-  String get creditDetailOverpaymentNetWorth => 'Overpayment (in Net Worth)';
-
-  @override
-  String get creditDetailUnbilledNextCycle => 'Unbilled (Next Cycle)';
-
-  @override
-  String get creditDetailUnbilledLabel => 'Unbilled';
-
-  @override
-  String get creditDetailUnbilledNone => 'None';
-
-  @override
-  String get creditDetailTotalDebtLabel => 'Total Debt';
-
-  @override
-  String get creditDetailCardNoteLabel => 'Note';
-
-  @override
-  String get creditDetailPaymentDueLabel => 'Payment Due';
-
-  @override
-  String get creditDetailSetBillingDayPrompt => 'Set a billing day to calculate statement due';
-
-  @override
-  String get creditDetailSetBillingDayAction => 'Set up';
-
-  @override
-  String get creditDetailEstimateFootnote => 'Available credit and statement due are estimated from recorded transactions; refer to your bank statement.';
-
-  @override
-  String get creditDetailStatementFootnote => 'Estimated from recorded transactions; refer to your bank statement.';
-
-  @override
-  String get creditDetailStatementFallbackError => 'Failed to load statement; showing total debt instead';
-
-  @override
-  String creditDetailDatesCompact(int billingDay, int dueDay) {
-    return 'Bills day $billingDay · Due day $dueDay';
-  }
-
-  @override
-  String creditDetailBillingDayCompact(int billingDay) {
-    return 'Bills day $billingDay';
-  }
-
-  @override
-  String get creditDetailRuleCurrentPill => 'Billing day in current';
-
-  @override
-  String creditDetailPaymentDayCountdown(int day, String countdown) {
-    return 'Day $day · $countdown';
-  }
-
-  @override
-  String get creditCardBillingDayRequired => 'Please select a billing day';
-
-  @override
-  String get creditCardPaymentDueDayRequired => 'Please select a payment due day';
-
-  @override
-  String get creditCardDaysSoftHint => 'Add billing and payment due days to enable current statement and payment reminders';
-
-  @override
-  String get creditDetailBillingDayMissingTitle => 'Billing day not set · Statement disabled';
-
-  @override
-  String get creditDetailBillingDayMissingBody => 'Only total debt is shown. Add billing and payment due days to calculate statement due and enable reminders.';
-
-  @override
-  String get creditDetailPaymentDueMissingTitle => 'Payment due day not set · Reminders disabled';
-
-  @override
-  String get creditDetailPaymentDueMissingBody => 'Add a payment due day to show due countdown and enable payment reminders.';
-
-  @override
-  String get creditListBillingDayMissingTag => 'Set billing day ›';
-
-  @override
-  String get creditListPaymentDueMissingTag => 'Set due day ›';
 }

@@ -51,10 +51,8 @@ class BeeAnnualReportPoster extends StatelessWidget {
       required this.expense,
       required this.summaryMetrics,
       required this.chapters,
-      required this.accent,
-      this.communityMark});
+      required this.accent});
   final Widget header, footer;
-  final Widget? communityMark;
   final String year, subtitle, expenseLabel, expense;
   final Color accent;
   final List<BeePosterMetric> summaryMetrics;
@@ -120,11 +118,7 @@ class BeeAnnualReportPoster extends StatelessWidget {
                       style: const TextStyle(
                           fontSize: 23, height: 1.8, color: BeePaper.muted)),
               ]),
-        if (communityMark != null) ...[
-          const SizedBox(height: 24),
-          Align(alignment: Alignment.centerRight, child: communityMark!),
-        ],
-        const SizedBox(height: 34),
+        const SizedBox(height: 42),
         footer,
       ]));
 }

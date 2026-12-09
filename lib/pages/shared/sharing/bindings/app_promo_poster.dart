@@ -5,20 +5,15 @@ import 'poster_projection.dart';
 
 class AppPromoPoster extends StatelessWidget {
   const AppPromoPoster(
-      {super.key,
-      required this.l10n,
-      required this.primaryColor,
-      this.communityMark});
+      {super.key, required this.l10n, required this.primaryColor});
   final AppLocalizations l10n;
   final Color primaryColor;
-  final Widget? communityMark;
   @override
   Widget build(BuildContext context) => MediaQuery.withNoTextScaling(
           child: BeeAppSharePoster(
               header:
                   posterHeader(l10n, primaryColor, 'OPEN SOURCE · BEECOUNT'),
               footer: posterFooter(l10n, qr: false),
-              communityMark: communityMark,
               title: l10n.sharePosterSlogan.replaceFirst('，', '，\n'),
               accent: primaryColor,
               invitation: l10n.v4SharePosterPromoInvite,

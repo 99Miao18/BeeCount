@@ -11,88 +11,108 @@ class BeeColorOption<T> {
 
 /// A controlled palette with a stable 44px target. Color identity and labels are
 /// supplied by the host; neither selection nor disabled state changes the hue.
+///
+/// [columns] 非空时按固定列数排布（每格宽度 = (可用宽 - 间距) / columns，
+/// 圆点本身仍是 36px），不传时保持原来的 Wrap 自动换行。
 class BeeColorPalette<T> extends StatelessWidget {
   const BeeColorPalette(
       {super.key,
       required this.items,
       required this.value,
       required this.onChanged,
-      this.showLabels = false});
+      this.showLabels = false,
+      this.columns});
   final List<BeeColorOption<T>> items;
   final T value;
   final ValueChanged<T>? onChanged;
   final bool showLabels;
+
+  /// 固定列数（如 7×4 网格传 7）；null = 自动换行。
+  final int? columns;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-      builder: (context, box) => Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final item in items)
-              Semantics(
-                  label: item.label,
-                  selected: item.value == value,
-                  button: true,
-                  enabled: onChanged != null,
-                  child: ExcludeSemantics(
-                      child: Tooltip(
-                          message: item.label,
-                          child: Opacity(
-                              opacity: onChanged == null ? .42 : 1,
-                              child: InkWell(
-                                  borderRadius: BorderRadius.circular(13),
-                                  onTap: onChanged == null
-                                      ? null
-                                      : () => onChanged!(item.value),
-                                  child: SizedBox(
-                                      width: showLabels
-                                          ? (box.maxWidth - 16) / 3
-                                          : 44,
-                                      child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            SizedBox(
-                                                width: 44,
-                                                height: 44,
-                                                child: Center(
-                                                    child: Container(
-                                                        width: 36,
-                                                        height: 36,
-                                                        decoration: BoxDecoration(
-                                                            color: item.color,
-                                                            shape:
-                                                                BoxShape.circle,
-                                                            border: item.value ==
-                                                                    value
-                                                                ? Border.all(
-                                                                    color: Theme.of(context)
-                                                                        .colorScheme
-                                                                        .onSurface,
-                                                                    width: 2)
-                                                                : null),
-                                                        child: item.value == value
-                                                            ? Icon(Icons.check,
-                                                                size: 20,
-                                                                color: item.color
-                                                                            .computeLuminance() >
-                                                                        .5
-                                                                    ? Colors
-                                                                        .black
-                                                                    : Colors
-                                                                        .white)
-                                                            : null))),
-                                            if (showLabels)
-                                              Padding(
-                                                  padding:
-                                                      const EdgeInsets.fromLTRB(
-                                                          3, 4, 3, 8),
-                                                  child: Text(item.label,
-                                                      textAlign:
-                                                          TextAlign.center,
-                                                      maxLines: 2,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: const TextStyle(
-                                                          fontSize: 12))),
-                                          ])))))))
-          ]));
+      builder: (context, box) {
+        final cols = columns;
+        final gap = 8.0;
+        // 固定列数时：格子宽度平分可用宽度（减去列间 gap），保证整行铺满、
+        // 末行不缺角；圆点尺寸不变。列数太多放不下时回落自动换行。
+        final cellWidth = (cols == null || box.maxWidth.isInfinite)
+            ? (showLabels ? (box.maxWidth - 16) / 3 : 44.0)
+            : (box.maxWidth - gap * (cols - 1)) / cols;
+        // 固定列数时格子可能比 44 窄，圆点容器跟着格子宽，避免横向溢出。
+        // 圆点本身也按列数缩一档（36→32），最窄机型 7 列也放得下。
+        final chipWidth = cols == null ? 44.0 : cellWidth;
+        final dotSize = cols == null ? 36.0 : 32.0;
+        return Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [
+              for (final item in items)
+                Semantics(
+                    label: item.label,
+                    selected: item.value == value,
+                    button: true,
+                    enabled: onChanged != null,
+                    child: ExcludeSemantics(
+                        child: Tooltip(
+                            message: item.label,
+                            child: Opacity(
+                                opacity: onChanged == null ? .42 : 1,
+                                child: InkWell(
+                                    borderRadius: BorderRadius.circular(13),
+                                    onTap: onChanged == null
+                                        ? null
+                                        : () => onChanged!(item.value),
+                                    child: SizedBox(
+                                        width: cellWidth,
+                                        child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              SizedBox(
+                                                  width: chipWidth,
+                                                  height: 44,
+                                                  child: Center(
+                                                      child: Container(
+                                                          width: dotSize,
+                                                          height: dotSize,
+                                                          decoration: BoxDecoration(
+                                                              color: item.color,
+                                                              shape:
+                                                                  BoxShape.circle,
+                                                              border: item.value ==
+                                                                      value
+                                                                  ? Border.all(
+                                                                      color: Theme.of(context)
+                                                                          .colorScheme
+                                                                          .onSurface,
+                                                                      width: 2)
+                                                                  : null),
+                                                          child: item.value == value
+                                                              ? Icon(Icons.check,
+                                                                  size: 20,
+                                                                  color: item.color
+                                                                              .computeLuminance() >
+                                                                          .5
+                                                                      ? Colors
+                                                                          .black
+                                                                      : Colors
+                                                                          .white)
+                                                              : null))),
+                                              if (showLabels)
+                                                Padding(
+                                                    padding: const EdgeInsets
+                                                        .fromLTRB(3, 4, 3, 8),
+                                                    child: Text(item.label,
+                                                        textAlign:
+                                                            TextAlign.center,
+                                                        maxLines: 2,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: const TextStyle(
+                                                            fontSize: 12))),
+                                            ])))))))
+            ]);
+      });
 }
 
 class BeeChoice<T> {
@@ -333,12 +353,17 @@ class BeeIconChoiceGrid<T> extends StatelessWidget {
       required this.value,
       required this.onChanged,
       this.columns = 4,
-      this.showLabels = true});
+      this.showLabels = true,
+      this.iconSize = 24});
   final List<BeeIconChoice<T>> items;
   final T value;
   final ValueChanged<T> onChanged;
   final int columns;
   final bool showLabels;
+
+  /// 单格图标的边长。彩色图标自带底色块，看起来比线框图标小，调用方可以
+  /// 单独放大一点。
+  final double iconSize;
   @override
   Widget build(BuildContext context) => GridView.count(
       shrinkWrap: true,
@@ -380,8 +405,8 @@ class BeeIconChoiceGrid<T> extends StatelessWidget {
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     SizedBox(
-                                        width: 24,
-                                        height: 24,
+                                        width: iconSize,
+                                        height: iconSize,
                                         child: item.icon),
                                     if (showLabels) const SizedBox(height: 5),
                                     if (showLabels)

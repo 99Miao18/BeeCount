@@ -265,20 +265,15 @@ void main() {
           billingDay: 12,
           paymentDueDay: 28);
       await open(tester, id);
-      final hero = tester.widget<BeeCreditStatementHeroCard>(
-          find.byType(BeeCreditStatementHeroCard));
-      expect(hero.heroLabel, sample.label);
-      expect(find.byType(BeeCreditSecondaryCard), findsOneWidget);
+      final hero = tester
+          .widget<BeeAccountSummaryCard>(find.byType(BeeAccountSummaryCard));
+      expect(hero.balanceLabel, sample.label);
       if (sample.available != null) {
-        await tester.ensureVisible(find.byKey(const ValueKey('credit-secondary-toggle')));
-        await tester.tap(find.byKey(const ValueKey('credit-secondary-toggle')));
-        await tester.pumpAndSettle();
         expect(find.textContaining(sample.available!), findsOneWidget);
-        await tester.tap(find.byKey(const ValueKey('credit-secondary-toggle')));
-        await tester.pumpAndSettle();
+      } else {
+        expect(find.byType(BeeCreditCardTerms), findsOneWidget);
       }
-      await tester.drag(find.byType(ListView).first, const Offset(0, 300));
-      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('记一笔还款'));
       await tester.tap(find.text('记一笔还款'));
       await tester.pumpAndSettle();
       expect(
@@ -412,8 +407,8 @@ void main() {
         paymentDueDay: 28);
     container.read(hideAmountsProvider.notifier).state = true;
     await open(tester, id, scale: 1.4, size: const Size(320, 568));
-    final hero = tester.widget<BeeCreditStatementHeroCard>(
-        find.byType(BeeCreditStatementHeroCard));
+    final hero = tester
+        .widget<BeeAccountSummaryCard>(find.byType(BeeAccountSummaryCard));
     expect(hero.amount, '••••');
     expect(find.textContaining('20,000.00'), findsNothing);
     await tester.ensureVisible(find.text('记一笔还款'));

@@ -2,6 +2,7 @@ import 'package:beecount_ui/beecount_ui.dart';
 import 'package:flutter/material.dart';
 import '../../../../data/db.dart';
 import '../../../../l10n/app_localizations.dart';
+import '../../../../services/project/project_tags.dart';
 import '../../../../utils/category_utils.dart';
 import '../../../shared/selectors/category_selector_dialog.dart';
 import '../../../shared/pickers/wheel_date_picker.dart';
@@ -31,6 +32,7 @@ class _FilterState extends State<TransactionSearchFilterDialog> {
   late String? kind = widget.initial.kind;
   late DateTime? start = widget.initial.start, end = widget.initial.end;
   late SearchAmountBasis basis = widget.initial.basis;
+  late bool uncategorized = widget.initial.uncategorized;
   late final minimum =
       TextEditingController(text: widget.initial.minimum?.toString() ?? '');
   late final maximum =
@@ -86,7 +88,8 @@ class _FilterState extends State<TransactionSearchFilterDialog> {
             maximum: max,
             start: start,
             end: end,
-            basis: basis));
+            basis: basis,
+            uncategorized: uncategorized));
   }
 
   Widget _select<T>(String label, T? value, Map<T, String> choices,
@@ -112,16 +115,21 @@ class _FilterState extends State<TransactionSearchFilterDialog> {
                 children: [
               BeeMenuRow(
                   title: l.searchCategoryFilter,
-                  subtitle: category == null
-                      ? l.v4SearchAll
-                      : CategoryUtils.getDisplayName(category!.name, context,
-                          kind: category!.kind),
-                  trailing: category == null
+                  subtitle: uncategorized
+                      ? l.commonUncategorized
+                      : category == null
+                          ? l.v4SearchAll
+                          : CategoryUtils.getDisplayName(category!.name, context,
+                              kind: category!.kind),
+                  trailing: category == null && !uncategorized
                       ? const BeeLineIcon('ChevronRight', size: 16)
                       : BeeIconButton(
                           label: l.commonRemove,
                           icon: const BeeLineIcon('X', size: 16),
-                          onPressed: () => setState(() => category = null)),
+                          onPressed: () => setState(() {
+                                category = null;
+                                uncategorized = false;
+                              })),
                   onTap: () async {
                     final picked = await showCategorySelector(context,
                         type: 'all',
@@ -131,7 +139,10 @@ class _FilterState extends State<TransactionSearchFilterDialog> {
                         expandChildrenByDefault: true,
                         title: l.searchCategoryFilter);
                     if (picked != null && mounted) {
-                      setState(() => category = picked);
+                      setState(() {
+                        category = picked;
+                        uncategorized = false;
+                      });
                     }
                   }),
               const SizedBox(height: 12),
@@ -194,7 +205,13 @@ class _FilterState extends State<TransactionSearchFilterDialog> {
               _select<int>(
                   l.exportCsvHeaderTags,
                   tag,
-                  {for (final t in widget.tags) t.id: t.name},
+                  // 项目标签的存储名是 `◆<账本钥匙>|<项目名>|a=<fileId>`，直接
+                  // 显示会带出一串编码；下拉里统一用剥好的展示名（普通标签原样
+                  // 返回）。存进筛选的仍是 tag.id，不影响过滤逻辑。
+                  {
+                    for (final t in widget.tags)
+                      t.id: ProjectTags.displayName(t.name)
+                  },
                   (v) => setState(() => tag = v)),
               const SizedBox(height: 12),
               _select<String>(
@@ -213,24 +230,33 @@ class _FilterState extends State<TransactionSearchFilterDialog> {
                         style: TextStyle(
                             color: Theme.of(context).colorScheme.error))),
             ])),
+        // 取消 / 确定 放同一行左右并排（以前三个按钮挤在 actions 里，窄屏会被
+        // OverflowBar 竖排成三行，白占一屏高度）。清空筛选是低频操作，留在左侧。
         actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(l.commonCancel)),
-          TextButton(
-              onPressed: () => setState(() {
-                    category = null;
-                    account = null;
-                    tag = null;
-                    kind = null;
-                    start = null;
-                    end = null;
-                    minimum.clear();
-                    maximum.clear();
-                    error = null;
-                  }),
-              child: Text(l.searchClearFilter)),
-          FilledButton(onPressed: _submit, child: Text(l.commonConfirm)),
+          Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+              child: Row(children: [
+                TextButton(
+                    onPressed: () => setState(() {
+                          category = null;
+                          account = null;
+                          tag = null;
+                          kind = null;
+                          start = null;
+                          end = null;
+                          uncategorized = false;
+                          minimum.clear();
+                          maximum.clear();
+                          error = null;
+                        }),
+                    child: Text(l.searchClearFilter)),
+                const Spacer(),
+                TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(l.commonCancel)),
+                const SizedBox(width: 6),
+                FilledButton(onPressed: _submit, child: Text(l.commonConfirm)),
+              ])),
         ]);
   }
 }

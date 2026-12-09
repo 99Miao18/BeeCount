@@ -17,7 +17,6 @@ import '../../l10n/app_localizations.dart';
 import '../../styles/tokens.dart';
 import '../../utils/ui_scale_extensions.dart';
 import '../../utils/account_type_utils.dart';
-import '../../utils/credit_card_statement.dart';
 import '../../utils/currencies.dart';
 import '../../utils/net_worth_trend_utils.dart';
 import '../currency/exchange_rate_page.dart';

@@ -29,13 +29,8 @@ export 'detail/bindings/account_detail.dart'
 part 'detail/bindings/account_detail_actions.dart';
 
 class AccountDetailPage extends ConsumerStatefulWidget {
-  const AccountDetailPage({
-    super.key,
-    required this.account,
-    this.initialExpandStatement = false,
-  });
+  const AccountDetailPage({super.key, required this.account});
   final db.Account account;
-  final bool initialExpandStatement;
   @override
   ConsumerState<AccountDetailPage> createState() => _AccountDetailPageState();
 }
@@ -128,11 +123,6 @@ class _AccountDetailPageState extends ConsumerState<AccountDetailPage>
                                               onLedgers: () =>
                                                   _perform(_ledgers),
                                               onInfo: () => _perform(_info),
-                                              onEditCreditRule: c.account.id < 0
-                                                  ? null
-                                                  : () => _perform(_edit),
-                                              initialExpandStatement: widget
-                                                  .initialExpandStatement,
                                               actions: valuation
                                                   ? null
                                                   : Row(children: [

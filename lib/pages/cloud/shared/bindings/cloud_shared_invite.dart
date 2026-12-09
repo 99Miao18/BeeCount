@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../../l10n/app_localizations.dart';
+import '../../../../providers/sync_providers.dart' show activeCloudConfigProvider;
 import 'cloud_shared_actions.dart';
 import 'package:beecount_ui/beecount_ui.dart';
 import 'package:beecount_business_ui/cloud_shared.dart';
@@ -65,11 +66,29 @@ class _CloudSharedInviteControlsState
     showBeeToast(context, l10n.commonCopied, tone: BeeTone.success);
   }
 
+  /// 服务端返回的 `share_url` 固定指向上游作者的公网域名（count.beejz.com）。
+  /// 自建服务器场景下改用当前配置的 baseUrl 重拼，只保留服务端给的路径，
+  /// 免得把对方导到别人的站点上。
+  String _localShareUrl(BeeCountCloudInvite invite) {
+    final base = ref
+            .read(activeCloudConfigProvider)
+            .valueOrNull
+            ?.beecountCloudBaseUrl
+            ?.trim() ??
+        '';
+    if (base.isEmpty) return invite.shareUrl;
+    final uri = Uri.tryParse(invite.shareUrl);
+    final path = (uri != null && uri.path.isNotEmpty)
+        ? uri.path
+        : '/invite/${invite.code}';
+    return '${base.replaceAll(RegExp(r'/+$'), '')}$path';
+  }
+
   Future<void> _share(BeeCountCloudInvite invite, AppLocalizations l10n) async {
     final message = l10n.sharedInviteShareText(
       widget.ledgerName,
       invite.formattedCode,
-      invite.shareUrl,
+      _localShareUrl(invite),
     );
     // Preserve the original platform sharing contract during this UI migration.
     // ignore: deprecated_member_use
@@ -138,7 +157,7 @@ class _CloudSharedInviteControlsState
         anotherLabel: l10n.sharedInviteGenerateAnother,
         onCopyCode: () => _copy(invite.code, l10n),
         onShare: () => _share(invite, l10n),
-        onCopyLink: () => _copy(invite.shareUrl, l10n),
+        onCopyLink: () => _copy(_localShareUrl(invite), l10n),
         onAnother: () => setState(() {
           _generated = null;
           _error = null;

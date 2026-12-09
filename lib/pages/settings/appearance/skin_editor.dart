@@ -3,15 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
-import '../../../providers/github_community_provider.dart';
 import '../../../providers/theme_providers.dart';
 import '../../../skins/premium_skins.dart';
 import '../../../styles/header_skins.dart';
-import '../github_community_page.dart';
-import '../support/bindings/support_platform.dart';
 import 'bindings/skin_choices.dart';
 import 'skin_store_actions.dart';
-import 'skin_trial_page.dart';
 
 String activeSkinId(String freeId, PremiumSkins runtime) =>
     runtime.selectedSkin?.id ?? headerSkinById(freeId)?.id ?? kHeaderSkinNone;
@@ -52,9 +48,7 @@ class SkinEditor extends ConsumerStatefulWidget {
 enum _SkinSection { material, artwork }
 
 class _SkinEditorState extends ConsumerState<SkinEditor> {
-  late final pack =
-      ref.read(premiumSkinsProvider).collectionForSkin(widget.skinId);
-  late final paid = pack?.skin(widget.skinId);
+  late final paid = ref.read(premiumSkinsProvider).skin(widget.skinId);
   late final free = headerSkinById(widget.skinId);
   late var _draft = paid != null
       ? ref.read(premiumSkinsProvider).appearanceFor(widget.skinId)
@@ -100,12 +94,7 @@ class _SkinEditorState extends ConsumerState<SkinEditor> {
 
   bool _canEdit(PremiumSkins runtime, String current) {
     if (widget.editingActive && current != widget.skinId) return false;
-    if (pack != null) return runtime.ownsPack(pack!.id);
-    if (free?.isCommunityHonor == true) {
-      return ref
-          .read(githubCommunityProvider)
-          .isCommunitySkinUnlocked(widget.skinId);
-    }
+    if (paid != null) return runtime.owned;
     return widget.skinId == kHeaderSkinNone || free != null;
   }
 
@@ -156,11 +145,9 @@ class _SkinEditorState extends ConsumerState<SkinEditor> {
   }
 
   Future<void> _buy(PremiumSkins runtime) async {
-    final collection = pack;
-    if (collection == null ||
-        _working ||
+    if (_working ||
         !ref.read(headerSkinsEnabledProvider) ||
-        !runtime.canPurchasePack(collection)) {
+        !canBuySkinPack(runtime)) {
       return;
     }
     setState(() {
@@ -169,15 +156,14 @@ class _SkinEditorState extends ConsumerState<SkinEditor> {
     });
     var result = SkinPurchaseResult.unavailable;
     try {
-      result = await runtime.purchasePack(collection.id);
+      result = await runtime.purchase();
     } catch (_) {
       // Show the retry message and re-enable the controls.
     }
     if (!mounted) return;
     setState(() {
       _working = false;
-      _message = skinPurchaseFeedback(
-          context, result, runtime.ownsPack(collection.id));
+      _message = skinPurchaseFeedback(context, result, runtime.owned);
     });
   }
 
@@ -188,12 +174,7 @@ class _SkinEditorState extends ConsumerState<SkinEditor> {
     final freeId = ref.watch(headerSkinProvider);
     final enabled = ref.watch(headerSkinsEnabledProvider);
     final current = activeSkinId(freeId, runtime);
-    final collection = pack;
-    final community = ref.watch(githubCommunityProvider);
-    final platform = ref.watch(supportPlatformProvider);
-    final communityLocked = free?.isCommunityHonor == true &&
-        !community.isCommunitySkinUnlocked(widget.skinId);
-    final locked = collection != null && !runtime.ownsPack(collection.id);
+    final locked = paid != null && !runtime.owned;
     final base = Theme.of(context);
     final skin = paid;
     final palette = skin?.colors(base.brightness);
@@ -207,21 +188,6 @@ class _SkinEditorState extends ConsumerState<SkinEditor> {
         ? base.colorScheme
         : base.colorScheme
             .copyWith(primary: palette.accent, onPrimary: palette.onAccent);
-
-    final scrollStoreLinks = MediaQuery.sizeOf(context).width < 360 ||
-        MediaQuery.textScalerOf(context).scale(14) > 18;
-    final storeLinks = locked
-        ? Wrap(
-            spacing: 8,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(skinText(context, '一次购买', 'One-time purchase'),
-                  style: base.textTheme.bodySmall),
-              SkinStoreActions(pack: collection, fromPreview: true),
-            ],
-          )
-        : null;
 
     return PopScope(
       canPop: !_working,
@@ -251,45 +217,33 @@ class _SkinEditorState extends ConsumerState<SkinEditor> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: FilledButton(
-                    key: ValueKey(locked
-                        ? 'official-buy-pack'
-                        : (communityLocked
-                            ? 'community-skin-locked'
-                            : 'official-apply')),
+                    key: ValueKey(
+                        locked ? 'official-buy-pack' : 'official-apply'),
                     onPressed: !enabled || _working
                         ? null
                         : locked
-                            ? runtime.canPurchasePack(collection)
+                            ? canBuySkinPack(runtime)
                                 ? () => _buy(runtime)
                                 : null
-                            : communityLocked
-                                ? (platform.isIOS
-                                    ? null
-                                    : () {
-                                        Navigator.of(context).pop();
-                                        Navigator.of(context).push(
-                                          MaterialPageRoute<void>(
-                                            builder: (_) =>
-                                                const GitHubCommunityPage(),
-                                          ),
-                                        );
-                                      })
-                                : _canEdit(runtime, current)
-                                    ? () => _save(runtime)
-                                    : null,
+                            : _canEdit(runtime, current)
+                                ? () => _save(runtime)
+                                : null,
                     child: Text(locked
-                        ? skinPurchaseLabel(context, runtime, collection)
-                        : communityLocked
-                            ? (platform.isIOS
-                                ? l.githubSkinLockedHintIOS
-                                : l.githubSkinUnlockAction)
-                            : widget.editingActive
-                                ? skinText(context, '保存设置', 'Save settings')
-                                : skinText(context, '应用皮肤', 'Apply skin')),
+                        ? skinPurchaseLabel(context, runtime)
+                        : widget.editingActive
+                            ? skinText(context, '保存设置', 'Save settings')
+                            : skinText(context, '应用皮肤', 'Apply skin')),
                   ),
                 ),
               ]),
-              if (storeLinks != null && !scrollStoreLinks) storeLinks,
+              if (locked)
+                Row(children: [
+                  Expanded(
+                    child: Text(skinText(context, '一次购买', 'One-time purchase'),
+                        style: base.textTheme.bodySmall),
+                  ),
+                  const SkinStoreActions(fromPreview: true),
+                ]),
             ],
           ),
           child: SingleChildScrollView(
@@ -297,49 +251,15 @@ class _SkinEditorState extends ConsumerState<SkinEditor> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Wrap(
-                    spacing: 8,
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Wrap(spacing: 8, children: [
-                        if (collection != null)
-                          Text(collection.nameOf(context),
-                              style: base.textTheme.labelMedium),
-                        Text(details, style: base.textTheme.bodySmall),
-                      ]),
-                      if (skin != null)
-                        TextButton.icon(
-                          key: const ValueKey('skin-preview-expand'),
-                          onPressed: () => Navigator.of(context).push<void>(
-                            MaterialPageRoute(
-                              fullscreenDialog: true,
-                              builder: (_) => SkinTrialPage(
-                                skin: skin,
-                                appearance: _draft,
-                                initialTone: _tone ?? base.brightness,
-                                onToneChanged: (tone) {
-                                  if (mounted) setState(() => _tone = tone);
-                                },
-                              ),
-                            ),
-                          ),
-                          icon: const Icon(Icons.fullscreen, size: 20),
-                          label: Text(l.skinPreviewExpand),
-                        ),
-                    ]),
+                Text(details, style: base.textTheme.bodySmall),
                 const SizedBox(height: 8),
                 SizedBox(
-                  height: skin == null
-                      ? (MediaQuery.sizeOf(context).height * .29)
-                          .clamp(145.0, 248.0)
-                      : (MediaQuery.sizeOf(context).height * .40)
-                          .clamp(196.0, 345.0),
+                  height: (MediaQuery.sizeOf(context).height * .29)
+                      .clamp(145.0, 248.0),
                   child: _sample(context, _tone ?? base.brightness, freeId),
                 ),
                 const SizedBox(height: 12),
                 _controls(context, l),
-                if (storeLinks != null && scrollStoreLinks) storeLinks,
               ],
             ),
           ),
@@ -365,8 +285,7 @@ class _SkinEditorState extends ConsumerState<SkinEditor> {
                 children: [
                   Row(children: [
                     Expanded(
-                      child: Text(
-                          AppLocalizations.of(context).skinPreviewLedger,
+                      child: Text(skinText(context, '账本预览', 'Ledger preview'),
                           style: text.titleSmall),
                     ),
                     SizedBox(
@@ -376,9 +295,9 @@ class _SkinEditorState extends ConsumerState<SkinEditor> {
                         value: brightness,
                         items: [
                           BeeSegment(Brightness.light,
-                              AppLocalizations.of(context).skinPreviewLight),
-                          BeeSegment(Brightness.dark,
-                              AppLocalizations.of(context).skinPreviewDark),
+                              skinText(context, '浅色', 'Light')),
+                          BeeSegment(
+                              Brightness.dark, skinText(context, '深色', 'Dark')),
                         ],
                         onChanged: (tone) => setState(() => _tone = tone),
                       ),
@@ -389,8 +308,8 @@ class _SkinEditorState extends ConsumerState<SkinEditor> {
                     _ledgerLine(skinText(context, '本月支出', 'Monthly spending'),
                         '¥ 1,286.50', text.titleLarge ?? const TextStyle()),
                     const SizedBox(height: 5),
-                    _ledgerLine(AppLocalizations.of(context).skinPreviewLunch,
-                        '¥ 28.00', text.bodyMedium ?? const TextStyle()),
+                    _ledgerLine(skinText(context, '午餐', 'Lunch'), '¥ 28.00',
+                        text.bodyMedium ?? const TextStyle()),
                   ]),
                 ],
               ),

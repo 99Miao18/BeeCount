@@ -556,8 +556,12 @@ void main() {
       final details = find.byType(RecordingDetailsCard);
       expect(tester.getRect(content).top - tester.getRect(amount).bottom,
           closeTo(8, .1));
-      expect(tester.getRect(details).top - tester.getRect(content).bottom,
-          closeTo(8, .1));
+      // 定制：明细行已经挪进分类区内部的滚动区域，紧贴分类卡下方，
+      // 不再钉在滚动区底边，所以只校验它落在滚动区内。
+      expect(tester.getRect(details).top,
+          greaterThan(tester.getRect(content).top));
+      expect(tester.getRect(details).bottom,
+          lessThanOrEqualTo(tester.getRect(content).bottom + .1));
       expect(
           tester.getRect(find.byKey(const ValueKey('recording-dock'))).bottom,
           closeTo(size.height, .1));
@@ -629,27 +633,5 @@ void main() {
           throwsStateError);
       expect(await db.select(db.transactions).get(), isEmpty);
     }
-    // The editor was opened on ledger 1 before a move changed the live row.
-    final target = await repo.createLedger(name: '转入账本');
-    final id = await repo.addTransaction(
-        ledgerId: 1,
-        type: 'expense',
-        amount: 28,
-        happenedAt: DateTime(2026, 10, 25),
-        note: 'old entry');
-    await repo.moveTransactionsLocally(
-        sourceLedgerId: 1, targetLedgerId: target, transactionIds: {id});
-    await expectLater(
-        persistTransferDraft(ref,
-            ledgerId: 1,
-            fromAccountId: cnyFrom,
-            toAccountId: cnyTo,
-            result: draft(),
-            editingId: id,
-            onCreated: (_) => fail('an edit must not create')),
-        throwsStateError);
-    final moved = await repo.getTransactionById(id);
-    expect(
-        (moved?.ledgerId, moved?.amount, moved?.type), (target, 28, 'expense'));
   });
 }

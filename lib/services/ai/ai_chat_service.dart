@@ -156,26 +156,32 @@ class AIChatService {
 
   /// A saved receipt may outlive a move to another ledger. Keep ownership
   /// verification, sync tracking, and deletion in the same SQLite transaction.
+  ///
+  /// 定制：删除走回收站（`deleteTransactionToTrash`），撤销后的账目仍能从
+  /// 回收站找回。
   Future<bool> undoTransaction(int transactionId,
       {int? expectedLedgerId, String? expectedSyncId}) async {
     try {
       final repo = _repo;
       if (expectedLedgerId == null && expectedSyncId == null) {
         // Keep the unscoped API for existing callers. Chat supplies its ledger.
-        await repo.deleteTransaction(transactionId);
+        await repo.deleteTransactionToTrash(transactionId);
+        logger.info('AIChat', '撤销记账: id=$transactionId');
         return true;
       }
       if (repo is! LocalRepository || expectedLedgerId == null) return false;
-      return await repo.db.transaction(() async {
+      final removed = await repo.db.transaction(() async {
         final row = await repo.getTransactionById(transactionId);
         if (row == null ||
             row.ledgerId != expectedLedgerId ||
             (expectedSyncId != null && row.syncId != expectedSyncId)) {
           return false;
         }
-        await repo.deleteTransaction(transactionId);
+        await repo.deleteTransactionToTrash(transactionId);
         return true;
       });
+      if (removed) logger.info('AIChat', '撤销记账: id=$transactionId');
+      return removed;
     } catch (error, stackTrace) {
       logger.error('AIChat', '撤销失败', error, stackTrace);
       return false;

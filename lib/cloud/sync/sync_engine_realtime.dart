@@ -1009,6 +1009,11 @@ extension SyncEngineRealtime on SyncEngine {
         }
         return txs.length + budgets.length;
       });
+      // 正式快照已整包 apply 成功 —— 记下「这本账本的历史补齐了」。
+      // 失败路径不会走到这里,标记保持 null,下次启动继续重试。
+      await (db.update(db.ledgers)..where((row) => row.id.equals(ledger.id)))
+          .write(LedgersCompanion(
+              historyHydratedAt: d.Value(DateTime.now())));
       completer.complete(applied);
       return applied;
     } catch (e, st) {
@@ -1020,6 +1025,66 @@ extension SyncEngineRealtime on SyncEngine {
         _pullInFlightSince = null;
       }
     }
+  }
+
+  /// 补历史:给「共享账本 + 历史从未成功补齐」的账本各跑一次正式快照水合。
+  ///
+  /// 触发场景(2026-12-02 的真实故障):Editor 在 20:09 接受两本账本的邀请,
+  /// 首次水合在第一条交易上抛 `Bad state: Too many elements`(镜像表联合主键
+  /// 多行,已在 4.23.0 修),于是历史一条都没进来;而这两本账本此时已经
+  /// insert 进本地表,之后每次启动 `syncLedgersFromServer` 都是 inserted=0,
+  /// `hydrateNewLedgers` 的差集永远为空 —— 补历史再没有任何入口,增量 pull 又
+  /// 因为全局游标已越过它们的历史 change 而永远「无新变更」,界面还一直显示
+  /// 「已自动同步」。
+  ///
+  /// 用 `ledgers.historyHydratedAt` 把这件事变成可重试:成功才置位(在
+  /// [hydrateLedgerFromServer] 里写),失败保持 null,下次启动再补。
+  ///
+  /// 只处理「共享账本 + Editor 角色」:单人账本的数据本来就在本机;Owner 侧
+  /// 自己的账本数据也是本机权威,新设备首登由「新 insert 即水合」覆盖 —— 都不
+  /// 需要这里兜底,也避免升级后对全部账本做无谓的全量下载。
+  ///
+  /// 返回 `(hydrated, failed)`;`failed` 只统计真正失败(本地有未推变更这种
+  /// 「稍后再补」不计入),调用方据此决定是否在 UI 上报错。
+  Future<({int hydrated, int failed})> hydrateUnhydratedSharedLedgers() async {
+    final rows = await (db.select(db.ledgers)
+          ..where((l) =>
+              l.isShared.equals(true) &
+              l.myRole.equals('editor') &
+              l.historyHydratedAt.isNull()))
+        .get();
+    if (rows.isEmpty) return (hydrated: 0, failed: 0);
+    logger.info(
+        'SyncEngine', '补历史:发现 ${rows.length} 个共享账本历史未补齐,开始逐个水合');
+    var hydrated = 0;
+    var failed = 0;
+    var deferred = 0;
+    for (final row in rows) {
+      final ext = row.syncId;
+      if (ext == null || ext.isEmpty) continue;
+      // 本地还有未推变更 → 正式快照会盖掉它们,先不补,下次启动再来。
+      try {
+        await _assertHydrationHasNoPendingChanges(ext);
+      } catch (_) {
+        deferred++;
+        logger.info('SyncEngine',
+            '补历史跳过 ledger=$ext (${row.name}):本地有未推变更,等推完再补');
+        continue;
+      }
+      try {
+        final applied = await hydrateLedgerFromServer(ext);
+        hydrated++;
+        logger.info('SyncEngine',
+            '补历史成功 ledger=$ext (${row.name}) 应用 $applied 条交易/预算');
+      } catch (e, st) {
+        failed++;
+        logger.error('SyncEngine',
+            '补历史失败 ledger=$ext (${row.name});下次启动重试', e, st);
+      }
+    }
+    logger.info('SyncEngine',
+        '补历史结束: 成功 $hydrated / 失败 $failed / 延后 $deferred');
+    return (hydrated: hydrated, failed: failed);
   }
 
   Future<void> onInviteAccepted(String ledgerExternalId) async {
@@ -1165,6 +1230,20 @@ extension SyncEngineRealtime on SyncEngine {
     }
     // tx + tags + attachments 走级联;ledgers 行本身删
     await (db.delete(db.transactions)..where((t) => t.ledgerId.equals(localId))).go();
+    // 账本没了，预算行留着就是 ledgerId 悬空的孤儿。
+    await (db.delete(db.budgets)..where((b) => b.ledgerId.equals(localId))).go();
+    // 该账本的 local_changes 一并清掉：账本已不在本地，sync 按本地账本列表
+    // 遍历，这些 change 永远不会被调度，留着只会让「N 条未确认」永不归零。
+    final stranded = await (db.select(db.localChanges)
+          ..where((c) => c.ledgerId.equals(localId)))
+        .get();
+    if (stranded.isNotEmpty) {
+      await (db.delete(db.localChanges)
+            ..where((c) => c.ledgerId.equals(localId)))
+          .go();
+      logger.info('SyncEngine',
+          '清理账本 syncId=$ledgerExternalId 的 ${stranded.length} 条残留 local_change');
+    }
     await (db.delete(db.ledgers)..where((l) => l.id.equals(localId))).go();
     // SharedLedger* 镜像
     await (db.delete(db.ledgerMembers)

@@ -27,7 +27,6 @@ BeeSkinChoice skinChoice(BuildContext context,
 String skinGroupLabel(AppLocalizations l, HeaderSkinGroup group) =>
     switch (group) {
       HeaderSkinGroup.anniversary => l.headerSkinGroupAnniversary,
-      HeaderSkinGroup.community => l.headerSkinGroupCommunity,
       HeaderSkinGroup.gradient => l.headerSkinGroupGradient,
       HeaderSkinGroup.scene => l.headerSkinGroupScene,
       HeaderSkinGroup.pattern => l.headerSkinGroupPattern,

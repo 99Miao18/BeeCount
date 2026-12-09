@@ -35,12 +35,15 @@ class LedgerPickerContext {
     required this.ledgerSyncId,
     required this.isShared,
     required this.myRole,
+    this.ledgerId,
   });
 
   /// 当前 ledger 的 server external_id(syncId)。null 时不过滤(单人账本兜底)。
   final String? ledgerSyncId;
   final bool isShared;
   final String myRole;
+  // 定制：本地账本 id，用于按 ledger_id 过滤分类。
+  final int? ledgerId;
 
   bool get isEditorInShared => isShared && myRole != 'owner';
 }
@@ -56,6 +59,7 @@ extension SharedLedgerPickerFilter on BeeDatabase {
       ledgerSyncId: l.syncId,
       isShared: l.isShared,
       myRole: l.myRole,
+      ledgerId: l.id,
     );
   }
 
@@ -74,8 +78,13 @@ extension SharedLedgerPickerFilter on BeeDatabase {
     String? kind,
     bool topLevelOnly = true,
   }) async {
+    // 定制 v38：分类严格绑定账本，只显示当前账本的分类。
+    // ledger_id 为 NULL 的内部行（如虚拟转账分类）在此不再全局可见。
+    final visible = ctx?.ledgerId == null
+        ? all
+        : all.where((c) => c.ledgerId == ctx!.ledgerId).toList();
     if (ctx == null || !ctx.isEditorInShared || ctx.ledgerSyncId == null) {
-      return all;
+      return visible;
     }
     // Editor + 共享账本 — 用 SharedLedger* 数据替换主表数据
     final q = select(sharedLedgerCategories)
@@ -202,6 +211,42 @@ extension SharedLedgerPickerFilter on BeeDatabase {
       for (final syncId in orderedSyncIds)
         if (bySyncId[syncId] != null) _sharedTagAsMain(bySyncId[syncId]!),
     ];
+  }
+
+  /// 定制：本账本在 Editor 视角下「实际用过的」分类 syncId 集合。
+  ///
+  /// Editor 在共享账本里记账时 `category_id` 为 null，分类身份落在
+  /// `category_sync_id_override`，所以只能从这里统计。Owner 侧的分类镜像来自
+  /// 服务端 `/shared-resources`（按 owner 而非按账本返回，即全部账本的并集），
+  /// 这个集合用来把记账页收敛到「本账本真的用过的那些」。
+  Future<Set<String>> usedCategorySyncIdsForLedger(
+    int ledgerId, {
+    String? kind,
+  }) async {
+    final hasKind = kind != null && kind.isNotEmpty;
+    final rows = await customSelect(
+      hasKind
+          ? '''
+        SELECT DISTINCT t.category_sync_id_override AS sid
+        FROM transactions t
+        WHERE t.ledger_id = ?
+          AND t.type = ?
+          AND t.category_sync_id_override IS NOT NULL
+          AND t.category_sync_id_override <> ''
+        '''
+          : '''
+        SELECT DISTINCT t.category_sync_id_override AS sid
+        FROM transactions t
+        WHERE t.ledger_id = ?
+          AND t.category_sync_id_override IS NOT NULL
+          AND t.category_sync_id_override <> ''
+        ''',
+      variables: hasKind
+          ? [Variable.withInt(ledgerId), Variable.withString(kind)]
+          : [Variable.withInt(ledgerId)],
+      readsFrom: {transactions},
+    ).get();
+    return {for (final row in rows) row.read<String>('sid')};
   }
 
   /// 把 SharedLedgerCategory 转成 Category(synthetic id < 0,syncId 来自 Owner)。

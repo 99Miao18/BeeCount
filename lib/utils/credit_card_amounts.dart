@@ -1,5 +1,3 @@
-export 'credit_card_statement.dart';
-
 /// Signed balances remain the storage/sync contract. UI amounts are non-negative.
 class CreditCardAmounts {
   final double balance;

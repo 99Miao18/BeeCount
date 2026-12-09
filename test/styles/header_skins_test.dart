@@ -11,15 +11,10 @@ void main() {
   // The approved static catalogue is intentionally limited to these two.
   const newSkins = ['aurora', 'mountains'];
 
-  test('保留两款静态皮肤、两款周年动态与三款社区荣誉典藏', () {
+  test('只保留两款静态皮肤与两款周年动态', () {
     expect(kHeaderSkins.where((s) => !s.isAnimated).map((s) => s.id), newSkins);
-    expect(kHeaderSkins.where((s) => s.isAnimated).map((s) => s.id), [
-      'anniversary',
-      'anniv_cake',
-      'community_woodblock_lamp',
-      'community_honey_jar',
-      'community_starlit_hive',
-    ]);
+    expect(kHeaderSkins.where((s) => s.isAnimated).map((s) => s.id),
+        ['anniversary', 'anniv_cake']);
   });
 
   testWidgets('保留的静态皮肤亮/暗两态可正常渲染', (tester) async {

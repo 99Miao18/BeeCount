@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:beecount_business_ui/beecount_business_ui.dart';
 import 'package:beecount_ui/beecount_ui.dart';
 import 'package:flutter/material.dart';
@@ -8,7 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../providers.dart';
 import '../../../../providers/budget_providers.dart';
-import '../../../../services/polls/voxpop_poll_service.dart';
 import '../../../../utils/month_range.dart';
 import '../../../../widgets/cloud_version_notice_card.dart';
 
@@ -42,13 +40,11 @@ class HomeReminders extends ConsumerStatefulWidget {
       required this.onAnnual,
       required this.onBudget,
       this.onCloudVersion,
-      this.onPoll,
       this.now});
   final ValueChanged<DateTime> onMonthly;
   final ValueChanged<int> onAnnual;
   final VoidCallback onBudget;
   final VoidCallback? onCloudVersion;
-  final ValueChanged<VoxPopPoll>? onPoll;
   final DateTime? now;
   @override
   ConsumerState<HomeReminders> createState() => _HomeRemindersState();
@@ -105,23 +101,6 @@ class _HomeRemindersState extends ConsumerState<HomeReminders> {
         cloudCompat.needsNotice &&
         dismissedPairs != null &&
         !dismissedPairs.contains(cloudCompat.dismissPairKey);
-    final pollState = ref.watch(voxPopPollStateProvider);
-    final bannerPoll = widget.onPoll != null
-        ? pollState.homeBannerPoll(current.now)
-        : null;
-    final pendingPollsCount = pollState.pendingPolls(current.now).length;
-    String? pollDetail(VoxPopPoll poll) {
-      if (pendingPollsCount > 1) {
-        return l10n.pollBannerMetaMulti(pendingPollsCount);
-      }
-      final closeAt = poll.closeAt;
-      if (closeAt == null) return l10n.pollBannerMetaLongTerm;
-      final date =
-          DateTime.fromMillisecondsSinceEpoch(closeAt * 1000, isUtc: true);
-      return l10n.pollBannerMetaDeadline(
-          DateFormat.MMMd(l10n.localeName).format(date));
-    }
-
     final cards = <Widget>[
       if (showCloudVersion)
         Padding(
@@ -139,17 +118,6 @@ class _HomeRemindersState extends ConsumerState<HomeReminders> {
                 .dismiss(cloudCompat.dismissPairKey),
           ),
         ),
-      if (bannerPoll != null)
-        _notice(context,
-            key: ValueKey('home-poll-banner-${bannerPoll.id}'),
-            icon: 'MessageSquare',
-            label: bannerPoll.title,
-            detail: pollDetail(bannerPoll),
-            action: l10n.pollBannerAction,
-            onOpen: () => widget.onPoll!(bannerPoll),
-            onDismiss: () => unawaited(ref
-                .read(voxPopPollStateProvider.notifier)
-                .dismissBanner(bannerPoll.id))),
       if (monthly)
         _notice(context,
             icon: 'Sparkles',
@@ -187,21 +155,17 @@ class _HomeRemindersState extends ConsumerState<HomeReminders> {
   }
 
   Widget _notice(BuildContext context,
-          {Key? key,
-          required String icon,
+          {required String icon,
           required String label,
-          String? detail,
           required String action,
           required VoidCallback onOpen,
           required VoidCallback onDismiss}) =>
       Padding(
-          key: key,
           padding: const EdgeInsets.fromLTRB(17, 0, 17, 8),
           child: BeeSurface(
               padding: const EdgeInsets.fromLTRB(12, 4, 2, 4),
               child: BeeStatus(
                   label: label,
-                  detail: detail,
                   icon: BeeLineIcon(icon,
                       size: 20, color: Theme.of(context).hintColor),
                   action: TextButton(

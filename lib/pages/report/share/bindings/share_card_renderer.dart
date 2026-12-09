@@ -15,7 +15,6 @@ import '../../../shared/sharing/bindings/ledger_summary_poster.dart';
 import '../../../shared/sharing/bindings/month_summary_poster.dart';
 import '../../../shared/sharing/bindings/user_profile_poster.dart';
 import '../../../shared/sharing/bindings/year_summary_poster.dart';
-import '../../../shared/widgets/community_honor_widgets.dart';
 
 final shareCardRendererProvider =
     Provider<ShareCardRenderer>((ref) => const ShareCardRenderer());
@@ -37,26 +36,15 @@ class ShareCardRenderer {
   }) async {
     final data = SharePosterDataService(ref.read(repositoryProvider));
     final color = ref.read(primaryColorProvider);
-    final community = ref.read(githubCommunityProvider);
-    final Widget? communityMark = (community.isBound &&
-            community.prefs.showPosterStamp &&
-            community.profile!.hasPosterChopHonor)
-        ? CommunityPosterChop(profile: community.profile!)
-        : null;
     final l = AppLocalizations.of(context);
     final now = DateTime.now();
     final Widget poster;
     switch (type) {
       case PosterType.appPromo:
-        poster = AppPromoPoster(
-            l10n: l, primaryColor: color, communityMark: communityMark);
+        poster = AppPromoPoster(l10n: l, primaryColor: color);
       case PosterType.userProfile:
         final value = await data.calculateUserProfile(ledgerId: ledgerId);
-        poster = UserProfilePoster(
-            data: value,
-            l10n: l,
-            primaryColor: color,
-            communityMark: communityMark);
+        poster = UserProfilePoster(data: value, l10n: l, primaryColor: color);
       case PosterType.yearSummary:
         final value = await data.calculateYearSummary(
             ledgerId: ledgerId, year: year ?? now.year);
@@ -64,7 +52,6 @@ class ShareCardRenderer {
             data: value,
             primaryColor: color,
             hideIncome: hideIncome,
-            communityMark: communityMark,
             currencyCode:
                 (await ref.read(repositoryProvider).getLedgerById(ledgerId))
                         ?.currency ??
@@ -84,7 +71,6 @@ class ShareCardRenderer {
             data: value,
             primaryColor: color,
             hideIncome: hideIncome,
-            communityMark: communityMark,
             currencyCode:
                 (await ref.read(repositoryProvider).getLedgerById(ledgerId))
                         ?.currency ??
@@ -95,7 +81,6 @@ class ShareCardRenderer {
             data: value,
             primaryColor: color,
             hideIncome: hideIncome,
-            communityMark: communityMark,
             currencyCode:
                 (await ref.read(repositoryProvider).getLedgerById(ledgerId))
                         ?.currency ??

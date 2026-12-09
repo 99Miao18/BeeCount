@@ -13,6 +13,9 @@ import 'package:beecount_ui/beecount_ui.dart';
 import 'package:beecount_business_ui/cloud_shared.dart';
 import '../../../shared/scaffold/widgets/page_scaffold.dart';
 import 'cloud_shared_user.dart';
+import 'cloud_error_text.dart';
+import '../../../../providers/sync_providers.dart'
+    show beecountCloudProviderInstance;
 import '../../../../styles/tokens.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../cloud/sync/sync_engine.dart';
@@ -58,6 +61,9 @@ class _CloudSharedSyncControlsState
     // setState 缓存的死值——server 升级后用户在 app 内任何同步操作完都会刷新。
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
+      // 用户主动进入本页 = 明确意图：清掉静默恢复冷却，让卡在认证上的这次
+      // 进入能立刻重试一次登录，而不是被 30 秒冷场挡住。
+      ref.read(beecountCloudProviderInstance).valueOrNull?.warmUpAuth();
       unawaited(_onRefresh());
     });
   }
@@ -246,11 +252,16 @@ class _CloudSharedSyncControlsState
                 skipLoadingOnReload: true,
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (error, _) => BeeEmptyState(
-                    title: '${l10n.commonError}: $error',
+                    title: cloudErrorText(error),
                     action: BeeButton(
                         label: l10n.v4RecordingRetry,
-                        onPressed: () =>
-                            ref.invalidate(cloudSharedUserProvider))),
+                        onPressed: () {
+                          ref
+                              .read(beecountCloudProviderInstance)
+                              .valueOrNull
+                              ?.warmUpAuth();
+                          ref.invalidate(cloudSharedUserProvider);
+                        })),
                 data: (user) => RefreshIndicator(
                     onRefresh: _onRefresh,
                     child: ListView(

@@ -10,7 +10,7 @@ on:
       official_skins:
         description: "在 iOS App Store 包中接入官方付费皮肤"
         type: boolean
-        default: true
+        default: false
       tag_name:
         description: "Release tag (手动运行可自定义，留空则使用 manual-<short_sha>)"
         required: false
@@ -190,8 +190,7 @@ jobs:
           flutter build apk --release --flavor prod \
             --dart-define=CI_VERSION="$CI_VERSION" \
             --dart-define=GIT_COMMIT="$GIT_COMMIT" \
-            --dart-define=BUILD_TIME="$BUILD_TIME" \
-            --dart-define=APP_CHANNEL=apk
+            --dart-define=BUILD_TIME="$BUILD_TIME"
 
       - name: Build App Bundle (AAB)
         run: |
@@ -224,8 +223,7 @@ jobs:
             --dart-define=CI_VERSION="$CI_VERSION" \
             --dart-define=GIT_COMMIT="$GIT_COMMIT" \
             --dart-define=BUILD_TIME="$BUILD_TIME" \
-            --dart-define=GOOGLE_PLAY=true \
-            --dart-define=APP_CHANNEL=googleplay
+            --dart-define=GOOGLE_PLAY=true
 
           # Cleanup: remove the temporary manifest so it doesn't affect other builds
           rm -rf android/app/src/prod
@@ -395,7 +393,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: ${{ fromJSON(((github.repository == 'TNT-Likely/BeeCount' && (github.event_name != 'workflow_dispatch' || inputs.official_skins != false)) || inputs.official_skins == true) && '["app-store", "public"]' || '["standard"]') }}
+        variant: ${{ fromJSON(inputs.official_skins && '["app-store", "public"]' || '["standard"]') }}
     environment: ${{ matrix.variant == 'app-store' && 'ios-app-store' || 'ios-standard-release' }}
     env:
       OFFICIAL_SKINS: ${{ matrix.variant == 'app-store' }}
@@ -640,13 +638,10 @@ jobs:
               exit 1
             fi
             official_args=(--target tool/official_app/main.dart
-              --dart-define=APP_CHANNEL=appstore
               --dart-define=BEECOUNT_PAID_SKINS_ENABLED=true
               --dart-define=BEECOUNT_SKIN_SALES=true
               --dart-define=BEECOUNT_SKIN_PRODUCTION_SALES=true)
             build_output="$RUNNER_TEMP/official-ios-build.log"
-          else
-            official_args=(--dart-define=APP_CHANNEL=ipa)
           fi
           flutter build ios --release --no-codesign \
             "${official_args[@]}" \

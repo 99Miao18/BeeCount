@@ -5,7 +5,7 @@ import 'package:intl/intl.dart';
 import '../../../../data/db.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../annual_report_page.dart';
-import '../../../../services/data/category_service.dart';
+import '../../../shared/resources/bindings/category_icon_glyph.dart';
 import '../../../../utils/currencies.dart';
 import '../../../../utils/month_range.dart';
 import '../../../../utils/report_period_elapsed.dart';
@@ -166,7 +166,10 @@ List<Widget> annualReportSections(BuildContext context, AnnualReportData data,
             fraction: entry.value.percentage,
             icon: entry.value.icon == null
                 ? null
-                : Icon(CategoryService.getCategoryIcon(entry.value.icon))),
+                : CategoryIconGlyph(
+                    icon: entry.value.icon,
+                    size: 20,
+                    color: Theme.of(context).colorScheme.primary)),
     ]),
     section(l.annualReportPage3Title, l.annualReportPage3Subtitle, [
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

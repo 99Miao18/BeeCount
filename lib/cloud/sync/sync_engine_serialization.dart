@@ -38,24 +38,7 @@ extension SyncEngineSerializationExt on SyncEngine {
               ..where((a) => a.id.equals(entityId)))
             .getSingleOrNull();
         if (account == null) return <String, dynamic>{};
-        String? billingDayRule;
-        if (account.type == 'credit_card') {
-          try {
-            billingDayRule =
-                (await CreditCardBillingRuleStore.loadStored(account.id))
-                    ?.storageValue;
-          } catch (e, st) {
-            logger.warning(
-              'SyncEngine',
-              '读取信用卡账单日归属规则失败(降级省略): account=${account.id} $e',
-              st,
-            );
-          }
-        }
-        return EntitySerializer.serializeAccount(
-          account,
-          billingDayRule: billingDayRule,
-        );
+        return EntitySerializer.serializeAccount(account);
 
       case 'exchange_rate_override':
         // 按 entityId 反查行,跟 account 分支同款;行已删(delete change)
@@ -108,12 +91,21 @@ extension SyncEngineSerializationExt on SyncEngine {
             logger.warning('SyncEngine', '分类图标增量上传失败: ${category.name} $e', st);
           }
         }
+        // 定制：账本归属用 ledger.syncId 跨设备传递（本地 int id 不可靠）。
+        String? categoryLedgerSyncId;
+        if (category.ledgerId != null) {
+          final ownerLedger = await (db.select(db.ledgers)
+                ..where((l) => l.id.equals(category.ledgerId!)))
+              .getSingleOrNull();
+          categoryLedgerSyncId = ownerLedger?.syncId;
+        }
         return EntitySerializer.serializeCategory(
           category,
           parentName: parentName,
           parentSyncId: parentSyncId,
           iconCloudFileId: iconCloudFileId,
           iconCloudSha256: iconCloudSha256,
+          ledgerSyncId: categoryLedgerSyncId,
         );
 
       case 'tag':
@@ -596,15 +588,11 @@ extension SyncEngineSerializationExt on SyncEngine {
     final accounts = await (db.select(db.accounts)
           ..where((a) => a.ledgerId.equals(ledger.id)))
         .get();
-    Map<int, CreditBillingDayRule> billingRules = const {};
-    if (accounts.any((a) => a.type == 'credit_card')) {
-      try {
-        billingRules = await CreditCardBillingRuleStore.loadAll();
-      } catch (e, st) {
-        logger.warning('SyncEngine', '批量读取信用卡账单日归属规则失败(降级省略): $e', st);
-      }
-    }
     final categories = await db.select(db.categories).get();
+    // 定制：分类 → 账本 syncId 映射，供导出 JSON 的 payload.ledgerSyncId 使用。
+    final ledgerSyncIds = {
+      for (final l in await db.select(db.ledgers).get()) l.id: l.syncId
+    };
     final tags = await db.select(db.tags).get();
 
     final items = <Map<String, dynamic>>[];
@@ -642,14 +630,8 @@ extension SyncEngineSerializationExt on SyncEngine {
       'currency': ledger.currency,
       'monthStartDay': ledger.monthStartDay,
       'count': items.length,
-      'accounts': accounts
-          .map((a) => EntitySerializer.serializeAccount(
-                a,
-                billingDayRule: a.type == 'credit_card'
-                    ? billingRules[a.id]?.storageValue
-                    : null,
-              ))
-          .toList(),
+      'accounts':
+          accounts.map((a) => EntitySerializer.serializeAccount(a)).toList(),
       'categories': categories.map((c) {
         String? parentName;
         String? parentSyncId;
@@ -661,7 +643,11 @@ extension SyncEngineSerializationExt on SyncEngine {
           parentSyncId = parent?.syncId;
         }
         return EntitySerializer.serializeCategory(c,
-            parentName: parentName, parentSyncId: parentSyncId);
+            parentName: parentName,
+            parentSyncId: parentSyncId,
+            ledgerSyncId: c.ledgerId == null
+                ? null
+                : ledgerSyncIds[c.ledgerId]);
       }).toList(),
       'tags': tags.map((t) => EntitySerializer.serializeTag(t)).toList(),
       'items': items,

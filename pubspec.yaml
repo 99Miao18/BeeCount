@@ -1,7 +1,7 @@
 name: beecount
 description: "A new Flutter project."
 publish_to: 'none'
-version: 0.0.1
+version: 4.46.0+46
 
 environment:
   sdk: ^3.6.0
@@ -145,8 +145,6 @@ flutter:
     - assets/icons/social/
     - assets/images/
     - assets/header_skins/
-    - assets/community_skins/
-    - docs/donate/supporters.json
   # 字体已移动到可选依赖，使用系统字体以减少应用体积
   # fonts:
   #   - family: Inter

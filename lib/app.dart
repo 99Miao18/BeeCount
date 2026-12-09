@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:beecount_business_ui/beecount_business_ui.dart';
 import 'package:beecount_ui/beecount_ui.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,7 +16,9 @@ import 'pages/main/mine_page.dart';
 import 'pages/transaction/transaction_editor_page.dart';
 import 'providers.dart';
 import 'l10n/app_localizations.dart';
-import 'pages/shared/navigation/ledger_tab_bar.dart';
+import 'providers/widget_provider.dart';
+import 'pages/shared/appearance/skin_animation_scope.dart';
+import 'pages/shared/widgets/feature_dot.dart';
 import 'pages/shared/navigation/quick_add_actions.dart';
 import 'cloud/sync_service.dart';
 import 'cloud/transactions_sync_manager.dart';
@@ -32,7 +34,10 @@ import 'services/data/recurring_transaction_service.dart';
 import 'services/system/logger_service.dart';
 import 'services/security/app_lock_service.dart';
 import 'providers/security_providers.dart';
+import 'skins/premium_skins.dart';
+import 'styles/tokens.dart';
 import 'styles/header_skins.dart';
+import 'providers/avatar_providers.dart';
 
 class BeeApp extends ConsumerStatefulWidget {
   const BeeApp({super.key});
@@ -48,6 +53,8 @@ class _BeeAppState extends ConsumerState<BeeApp>
     AnalyticsPage(),
     AccountsPage(asTab: true),
     MinePage(),
+    // 定制：记账作为底部导航的第 5 个 tab，保留底部五按钮，去掉左上角返回。
+    TransactionEditorPage(initialKind: 'expense', quickAdd: true, embedded: true),
   ];
 
   // 双击检测：记录最后一次点击的时间和索引
@@ -56,6 +63,9 @@ class _BeeAppState extends ConsumerState<BeeApp>
 
   // 双击返回退出：记录最后一次返回键按下时间
   DateTime? _lastBackPressTime;
+
+  // 定制：冷启动直接进入记账页（只执行一次，深链/应用锁优先）
+  bool _startupEditorOpened = false;
 
   // AppLink 监听订阅
   ProviderSubscription<AppLinkAction?>? _appLinkSubscription;
@@ -87,7 +97,6 @@ class _BeeAppState extends ConsumerState<BeeApp>
   int? _hoveredIndex;
   OverlayEntry? _overlayEntry;
   final GlobalKey _centerButtonKey = GlobalKey();
-  Timer? _pollRefreshTimer;
 
   @override
   void initState() {
@@ -106,21 +115,29 @@ class _BeeAppState extends ConsumerState<BeeApp>
 
     // 后台刷新账本同步状态
     _refreshLedgersStatusInBackground();
-    // 先恢复本地投票缓存并记录冷启动打开（纯本地无 ID），首屏渲染后延迟 2 秒再静默检查 VoxPop
-    unawaited(ref.read(voxPopPollStateProvider.notifier).loadCached());
-    unawaited(ref
-        .read(voxPopPollStateProvider.notifier)
-        .recordAppOpen(isColdStart: true));
     // 延迟监听 AppLink，确保 context 可用
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _setupAppLinkListener();
       _setupQuickActions();
-      _pollRefreshTimer = Timer(const Duration(seconds: 2), () {
-        if (!mounted) return;
-        unawaited(ref
-            .read(voxPopPollStateProvider.notifier)
-            .refreshIfNeeded(locale: Localizations.localeOf(context)));
-      });
+      _maybeOpenStartupRecording();
+    });
+  }
+
+  /// 定制：冷启动后直接进入「记一笔」。
+  /// MainApp 只在 appInitState==ready 且未锁屏时挂载 BeeApp，所以这里不需要
+  /// 再等初始化；但深链/小组件动作由 _executeDrain 同一个函数派发，必须让它
+  /// 优先，故延迟一拍并检查 _lastDrainedDeepLinkTs。
+  void _maybeOpenStartupRecording() {
+    if (_startupEditorOpened) return;
+    _startupEditorOpened = true;
+    Timer(const Duration(milliseconds: 800), () {
+      if (!mounted) return;
+      if (_lastDrainedDeepLinkTs != null) return;
+      if (ref.read(isAppLockedProvider)) return;
+      final nav = Navigator.of(context, rootNavigator: true);
+      if (nav.canPop()) return;
+      // 定制：切到记账 tab，而不是 push 一个没有底部栏的独立页面。
+      ref.read(bottomTabIndexProvider.notifier).state = 4;
     });
   }
 
@@ -573,6 +590,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
   void _openPageForDeepLink(NavigatorState nav, String? page) {
     final tab = AppLinkService.mainTabForOpenPage(page);
     if (tab != null) {
+      // 最近交易 / 仪表盘主体 → 主壳首页明细列表；统计 → 洞察 tab。
       nav.popUntil((route) => route.isFirst);
       ref.read(bottomTabIndexProvider.notifier).state = tab;
       return;
@@ -592,7 +610,6 @@ class _BeeAppState extends ConsumerState<BeeApp>
 
   @override
   void dispose() {
-    _pollRefreshTimer?.cancel();
     _drainTimer?.cancel();
     _appLinkSubscription?.close();
     _removeOverlay();
@@ -745,12 +762,6 @@ class _BeeAppState extends ConsumerState<BeeApp>
       _updateWidget();
       // 前台稳定后认领待处理深链(冷启动/主题变更重建后,在最终页面树上打开)
       _drainPendingDeepLink(trigger: 'resumed');
-      // 回到前台记录本地打开（5 分钟防抖），并按 30 分钟节流检查进行中投票（断网静默）
-      final pollNotifier = ref.read(voxPopPollStateProvider.notifier);
-      final currentLocale = Localizations.localeOf(context);
-      unawaited(pollNotifier
-          .recordAppOpen(isColdStart: false)
-          .then((_) => pollNotifier.refreshIfNeeded(locale: currentLocale)));
     }
   }
 
@@ -793,6 +804,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
     final primaryColor = ref.watch(displaySkinPrimaryColorProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bottomPadding = MediaQuery.of(context).padding.bottom;
+    final avatarPath = ref.watch(avatarPathProvider).asData?.value;
     // 头部皮肤可附带悬浮 tab 装饰层(如一周年皮肤),随皮肤选择联动。
     final headerSkin = headerSkinById(ref.watch(displayHeaderSkinProvider));
 
@@ -811,87 +823,349 @@ class _BeeAppState extends ConsumerState<BeeApp>
           SystemNavigator.pop();
         }
       },
-      child: Scaffold(
-        extendBody: true, // 让页面内容延伸到底部栏后面
-        // IndexedStack 靠 Offstage 藏起非当前页,而 **Offstage 不会停
-        // Ticker** —— 五个页面的 header 皮肤会同时满帧跑,在 ProMotion
-        // 机型上就是 5×120fps 的持续重绘,机器明显发烫。
-        //
-        // TickerMode 关掉后,非当前页的 AnimationController 被 mute(仍
-        // isAnimating,只是不再 tick),切回来自动恢复。动态皮肤是最先
-        // 暴露这个问题的,但收益覆盖所有页内动画。
-        body: IndexedStack(
-          index: idx,
-          children: [
-            for (var i = 0; i < _pages.length; i++)
-              TickerMode(enabled: i == idx, child: _pages[i]),
-          ],
+      child: Stack(
+        children: [
+          Scaffold(
+            extendBody: true, // 让页面内容延伸到底部栏后面
+            // IndexedStack 靠 Offstage 藏起非当前页,而 **Offstage 不会停
+            // Ticker** —— 五个页面的 header 皮肤会同时满帧跑,在 ProMotion
+            // 机型上就是 5×120fps 的持续重绘,机器明显发烫。
+            //
+            // TickerMode 关掉后,非当前页的 AnimationController 被 mute(仍
+            // isAnimating,只是不再 tick),切回来自动恢复。动态皮肤是最先
+            // 暴露这个问题的,但收益覆盖所有页内动画。
+            body: IndexedStack(
+              index: idx,
+              children: [
+                for (var i = 0; i < _pages.length; i++)
+                  TickerMode(enabled: i == idx, child: _pages[i]),
+              ],
+            ),
+            bottomNavigationBar: _BeeBottomBar(
+              currentIndex: idx,
+              primaryColor: primaryColor,
+              isDark: isDark,
+              bottomPadding: bottomPadding,
+              l10n: l10n,
+              avatarPath: avatarPath,
+              skin: headerSkin,
+              centerButtonKey: _centerButtonKey,
+              onTabTap: (index) {
+                final now = DateTime.now();
+                if (_lastTappedIndex == index &&
+                    _lastTapTime != null &&
+                    now.difference(_lastTapTime!) <
+                        const Duration(milliseconds: 300)) {
+                  if (index == 0) {
+                    ref.read(homeScrollToTopProvider.notifier).state++;
+                  }
+                  _lastTapTime = null;
+                  _lastTappedIndex = null;
+                } else {
+                  _lastTapTime = now;
+                  _lastTappedIndex = index;
+                  ref.read(bottomTabIndexProvider.notifier).state = index;
+                }
+              },
+              onCenterTap: () {
+                // 定制：记账改为主壳内的 tab，保留底部五按钮。
+                ref.read(bottomTabIndexProvider.notifier).state = 4;
+              },
+              onCenterLongPressStart: _onLongPressStart,
+              onCenterLongPressMoveUpdate: _onLongPressMoveUpdate,
+              onCenterLongPressEnd: _onLongPressEnd,
+            ),
+          ),
+          // 定制：移除开发者用的悬浮主题切换按钮。
+          // debug 包恒满足 kDebugMode，这个月亮按钮会一直压在日常/记账页
+          // 右下角、挡住「保存」按钮右侧，正式发给用户前必须去掉。
+        ],
+      ),
+    );
+  }
+}
+
+/// Telegram 风格悬浮胶囊底部导航栏
+class _BeeBottomBar extends ConsumerWidget {
+  final int currentIndex;
+  final Color primaryColor;
+  final bool isDark;
+  final double bottomPadding;
+  final AppLocalizations l10n;
+  final String? avatarPath;
+  final HeaderSkin? skin;
+  final GlobalKey centerButtonKey;
+  final ValueChanged<int> onTabTap;
+  final VoidCallback onCenterTap;
+  final GestureLongPressStartCallback onCenterLongPressStart;
+  final GestureLongPressMoveUpdateCallback onCenterLongPressMoveUpdate;
+  final GestureLongPressEndCallback onCenterLongPressEnd;
+
+  const _BeeBottomBar({
+    required this.currentIndex,
+    required this.primaryColor,
+    required this.isDark,
+    required this.bottomPadding,
+    required this.l10n,
+    this.avatarPath,
+    this.skin,
+    required this.centerButtonKey,
+    required this.onTabTap,
+    required this.onCenterTap,
+    required this.onCenterLongPressStart,
+    required this.onCenterLongPressMoveUpdate,
+    required this.onCenterLongPressEnd,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final runtime = ref.watch(premiumSkinsProvider);
+    final colors = Theme.of(context).colorScheme;
+    final fallback = BeeTokens.tabBarBackground(context).withValues(alpha: 1);
+    final active = runtime.active && ref.watch(headerSkinsEnabledProvider);
+    final bgColor = active
+        ? Color.lerp(colors.surface, colors.primary, isDark ? .13 : .075)!
+            .withValues(alpha: .96 + BeeCardTheme.of(context).surface.a * .04)
+        : fallback;
+    final artwork = active ? runtime.navigationArtwork(context) : null;
+    final inactiveColor = isDark ? Colors.white70 : Colors.black54;
+
+    const barHeight = 56.0;
+
+    return SizedBox(
+      height: barHeight + bottomPadding + 12, // 12dp 浮动间距
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          bottom: bottomPadding + 12,
         ),
-        bottomNavigationBar: LedgerTabBar(
-          currentIndex: idx,
-          primaryColor: primaryColor,
-          isDark: isDark,
-          bottomPadding: bottomPadding,
-          l10n: l10n,
-          skin: headerSkin,
-          centerButtonKey: _centerButtonKey,
-          onTabTap: (index) {
-            final now = DateTime.now();
-            if (_lastTappedIndex == index &&
-                _lastTapTime != null &&
-                now.difference(_lastTapTime!) <
-                    const Duration(milliseconds: 300)) {
-              if (index == 0) {
-                ref.read(homeScrollToTopProvider.notifier).state++;
-              }
-              _lastTapTime = null;
-              _lastTappedIndex = null;
-            } else {
-              _lastTapTime = now;
-              _lastTappedIndex = index;
-              ref.read(bottomTabIndexProvider.notifier).state = index;
-            }
-          },
-          onCenterTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const TransactionEditorPage(
-                  initialKind: 'expense',
-                  quickAdd: true,
+        child: Container(
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: BeeTokens.tabBarShadow,
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(28),
+            child: RepaintBoundary(
+                child: Stack(
+              children: [
+                if (artwork != null)
+                  Positioned.fill(child: IgnorePointer(child: artwork)),
+                // 皮肤的悬浮 tab 装饰层(垫在图标之下,不影响点按)
+                if (skin?.tabBarBuilder != null)
+                  Positioned.fill(
+                      child: IgnorePointer(
+                          child: SkinAnimationScope(
+                              child:
+                                  skin!.tabBarBuilder!(primaryColor, isDark)))),
+                Row(
+                  children: [
+                    _buildTabItem(0, Icons.receipt_long_outlined,
+                        Icons.receipt_long, l10n.tabHome, inactiveColor),
+                    _buildTabItem(
+                        1,
+                        Icons.pie_chart_outline_rounded,
+                        Icons.pie_chart_rounded,
+                        l10n.tabInsights,
+                        inactiveColor),
+                    // 中间记账按钮（作为 Tab 样式）
+                    _buildCenterTabItem(inactiveColor),
+                    _buildTabItem(
+                        2,
+                        Icons.account_balance_wallet_outlined,
+                        Icons.account_balance_wallet,
+                        l10n.tabAssets,
+                        inactiveColor),
+                    _buildAvatarTabItem(3, l10n.tabMine, inactiveColor),
+                  ],
                 ),
-              ),
-            );
-          },
-          onCenterLongPressStart: _onLongPressStart,
-          onCenterLongPressMoveUpdate: _onLongPressMoveUpdate,
-          onCenterLongPressEnd: _onLongPressEnd,
+              ],
+            )),
+          ),
         ),
-        // Scaffold 随导航栏实际高度摆放按钮，避免遮挡「我的」。
-        floatingActionButton: kDebugMode &&
-                !const bool.fromEnvironment('BEECOUNT_V4_RECORDING')
-            ? FloatingActionButton.small(
-                heroTag: 'themeSwitcher',
-                backgroundColor: Theme.of(context).brightness == Brightness.dark
-                    ? Colors.white
-                    : Colors.black,
-                onPressed: () {
-                  final current = ref.read(themeModeProvider);
-                  final next = current == ThemeMode.dark
-                      ? ThemeMode.light
-                      : ThemeMode.dark;
-                  ref.read(themeModeProvider.notifier).state = next;
-                },
-                child: Icon(
-                  Theme.of(context).brightness == Brightness.dark
-                      ? Icons.light_mode
-                      : Icons.dark_mode,
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? Colors.black
-                      : Colors.white,
+      ),
+    );
+  }
+
+  EdgeInsets get _tabPadding => EdgeInsets.symmetric(
+      horizontal: l10n.localeName == 'ru' ? 4 : 18, vertical: 6);
+
+  Widget _buildTabItem(int index, IconData icon, IconData activeIcon,
+      String label, Color inactiveColor,
+      {String? dotAnchor}) {
+    final isActive = index == currentIndex;
+    final iconColor = isActive ? primaryColor : inactiveColor;
+
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onTabTap(index),
+        child: Center(
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: _tabPadding,
+            decoration: BoxDecoration(
+              color: isActive
+                  ? primaryColor.withValues(alpha: 0.12)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                // 新功能红点挂在图标上(不是整个 tab),这样位置跟着图标走、
+                // 不会因为 label 长短漂移
+                dotAnchor == null
+                    ? Icon(isActive ? activeIcon : icon,
+                        color: iconColor, size: 22)
+                    : FeatureDot(
+                        anchor: dotAnchor,
+                        offset: const Offset(-2, 0),
+                        child: Icon(isActive ? activeIcon : icon,
+                            color: iconColor, size: 22),
+                      ),
+                const SizedBox(height: 1),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  softWrap: false,
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: isActive ? primaryColor : inactiveColor,
+                    fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
+                  ),
                 ),
-              )
-            : null,
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCenterTabItem(Color inactiveColor) {
+    final isActive = currentIndex == 4;
+    final iconColor = isActive ? primaryColor : inactiveColor;
+    return Expanded(
+      child: GestureDetector(
+        key: centerButtonKey,
+        behavior: HitTestBehavior.opaque,
+        onTap: onCenterTap,
+        onLongPressStart: onCenterLongPressStart,
+        onLongPressMoveUpdate: onCenterLongPressMoveUpdate,
+        onLongPressEnd: onCenterLongPressEnd,
+        child: Center(
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: _tabPadding,
+            decoration: BoxDecoration(
+              color: isActive
+                  ? primaryColor.withValues(alpha: 0.12)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  isActive ? Icons.add_circle : Icons.add_circle_outline,
+                  color: iconColor,
+                  size: 22,
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  l10n.tabRecord,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  softWrap: false,
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: iconColor,
+                    fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAvatarTabItem(int index, String label, Color inactiveColor) {
+    final isActive = index == currentIndex;
+    final hasAvatar = avatarPath != null;
+
+    Widget iconWidget;
+    if (hasAvatar) {
+      iconWidget = Container(
+        width: 24,
+        height: 24,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: isActive ? Border.all(color: primaryColor, width: 1.5) : null,
+          image: DecorationImage(
+            image: FileImage(File(avatarPath!)),
+            fit: BoxFit.cover,
+          ),
+        ),
+      );
+    } else {
+      iconWidget = Icon(
+          isActive ? Icons.person_rounded : Icons.person_outline_rounded,
+          color: isActive ? primaryColor : inactiveColor,
+          size: 24);
+    }
+
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onTabTap(index),
+        child: Center(
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: _tabPadding,
+            decoration: BoxDecoration(
+              color: isActive
+                  ? primaryColor.withValues(alpha: 0.12)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                // 新功能红点的第一级 —— 新功能大多在「我的」这条线下面,
+                // 用户第一眼能看到的就是这里。
+                FeatureDot(
+                  anchor: 'tab_mine',
+                  offset: const Offset(-2, 0),
+                  child: iconWidget,
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  softWrap: false,
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: isActive ? primaryColor : inactiveColor,
+                    fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
