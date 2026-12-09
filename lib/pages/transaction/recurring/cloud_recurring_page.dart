@@ -20,6 +20,16 @@ import 'bindings/recurring_editor_controls.dart';
 import '../../../services/billing/post_processor.dart';
 import '../../../services/data/recurring_transaction_service.dart';
 
+final _storedCloudDraftsProvider = FutureProvider.autoDispose
+    .family<List<RuleJson>, String>((ref, keyPrefix) async {
+  final prefs = await SharedPreferences.getInstance();
+  return [
+    for (final key
+        in prefs.getKeys().where((key) => key.startsWith('$keyPrefix.')))
+      jsonDecode(prefs.getString(key)!) as RuleJson,
+  ];
+});
+
 class CloudRecurringPage extends ConsumerStatefulWidget {
   const CloudRecurringPage({super.key});
   @override
@@ -36,6 +46,16 @@ class _CloudRecurringPageState extends ConsumerState<CloudRecurringPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // If a cached CloudRuleBook or prior error is already retained in
+      // Riverpod, kick off an immediate background refresh/retry without
+      // replacing an already rendered list with a spinner.
+      final state = ref.read(cloudRuleBookProvider(ledgerId));
+      if (state.hasValue || state.hasError) {
+        refresh();
+      }
+    });
     timer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (!busy &&
           ModalRoute.of(context)?.isCurrent == true &&
@@ -45,7 +65,9 @@ class _CloudRecurringPageState extends ConsumerState<CloudRecurringPage>
     });
   }
 
-  void refresh() => ref.invalidate(cloudRuleBookProvider(ledgerId));
+  void refresh() {
+    final _ = ref.refresh(cloudRuleBookProvider(ledgerId));
+  }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) refresh();
@@ -67,6 +89,7 @@ class _CloudRecurringPageState extends ConsumerState<CloudRecurringPage>
                 CloudRuleEditor(book: book, row: row, draft: draft)));
     if (mounted) {
       setState(() => selected = savedLedger ?? selected);
+      ref.invalidate(_storedCloudDraftsProvider);
       refresh();
     }
   }
@@ -139,15 +162,6 @@ class _CloudRecurringPageState extends ConsumerState<CloudRecurringPage>
     await sync.pull(local.ledgerId.toString());
   }
 
-  Future<List<RuleJson>> storedDrafts(CloudRuleBook book) async {
-    final prefs = await SharedPreferences.getInstance();
-    return [
-      for (final key
-          in prefs.getKeys().where((k) => k.startsWith('${book.draftKey}.')))
-        jsonDecode(prefs.getString(key)!) as RuleJson
-    ];
-  }
-
   /// 断网时也能建/改规则：直接开本机的规则表单，写完存本地表。
   /// 这类规则 cloudRuleId 为空，联网后由 SyncEngine 自动交接给 Cloud
   /// （见 sync_engine_recurring.dart 的 _adoptLocalRules），交接前本机不生成流水。
@@ -218,6 +232,7 @@ class _CloudRecurringPageState extends ConsumerState<CloudRecurringPage>
     final l = AppLocalizations.of(context);
     final int id = selected ?? ref.watch(currentLedgerIdProvider);
     final data = ref.watch(cloudRuleBookProvider(id));
+    final cached = ref.watch(cachedCloudRuleBookProvider(id)).asData?.value;
     ref.listen(pendingRecurringProvider(id), (previous, next) {
       if (previous?.hasValue == true &&
           next.hasValue &&
@@ -225,11 +240,140 @@ class _CloudRecurringPageState extends ConsumerState<CloudRecurringPage>
         ref.invalidate(cloudRuleBookProvider(id));
       }
     });
-    final book = data.valueOrNull;
+    // A dependency reload can carry the previous account's AsyncValue.
+    // A rejected read must take the error branch rather than show its snapshot.
+    final book = data.asData?.value ??
+        (data.isLoading && !data.hasError ? cached : null);
     final old = (ref.watch(pendingRecurringProvider(id)).valueOrNull ?? [])
         .where((r) =>
             r.cloudHandoffScope == null || r.cloudHandoffScope == book?.scope)
         .toList();
+    Widget buildBody() {
+      if (book == null) {
+        return data.when(
+          skipLoadingOnReload: true,
+          loading: () => const Align(
+              alignment: Alignment.topCenter, child: LinearProgressIndicator()),
+          // 定制：读不到 Cloud 时不能只给「重试」。断网是要能继续建规则记账的，
+          // 这里走本机兜底页（本机规则列表 + 新建入口）；服务端明确拒绝
+          // （RecurringRuleException）不算断网，内部会隐藏新建入口。
+          error: (e, _) => _unreachableBody(l, e, old),
+          data: (_) => const SizedBox.shrink(),
+        );
+      }
+      final activeBook = book;
+      final drafts = ref
+          .watch(_storedCloudDraftsProvider(activeBook.draftKey))
+          .valueOrNull;
+      return ListView(padding: const EdgeInsets.all(17), children: [
+        BeeRecurringUsageNotice(
+            title: activeBook.ledger.name,
+            description: activeBook.offline
+                ? l.cloudRecurringCached
+                : activeBook.schedulerEnabled
+                    ? l.cloudRecurringOwner
+                    : l.cloudRecurringPausedService),
+        for (final draft in drafts ?? const <RuleJson>[])
+          ListTile(
+              title: Text(l.cloudRecurringDraft),
+              subtitle: Text(draft['data']['name'].toString()),
+              trailing: IconButton(
+                  icon: const Icon(Icons.close),
+                  tooltip: l.commonRemove,
+                  onPressed: () async {
+                    final prefs = await SharedPreferences.getInstance();
+                    await prefs.remove(
+                        '${activeBook.draftKey}.${draft['record_id'] ?? draft['client_id']}');
+                    if (mounted) {
+                      ref.invalidate(
+                          _storedCloudDraftsProvider(activeBook.draftKey));
+                    }
+                  }),
+              onTap: () => edit(activeBook,
+                  draft: draft,
+                  row: activeBook.rules
+                      .where((r) => r.id == draft['record_id'])
+                      .firstOrNull)),
+        if (old.isNotEmpty)
+          Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(l.cloudRecurringPending)),
+        for (final local in old)
+          ListTile(
+              title: Text(local.note ??
+                  (local.type == 'transfer'
+                      ? l.transferTitle
+                      : local.type == 'income'
+                          ? l.categoryIncome
+                          : l.categoryExpense)),
+              subtitle: Text([
+                '${local.amount} · ${ruleDate(local.startDate)}',
+                if (local.cloudHandoffIssue == 'similar')
+                  l.cloudRecurringSimilar,
+                if (local.cloudHandoffIssue == 'history')
+                  l.cloudRecurringManualReview,
+                if (local.cloudHandoffIssue == 'invalid')
+                  l.cloudRecurringInvalid,
+              ].join('\n')),
+              trailing: local.cloudHandoffIssue == null
+                  ? Text(l.cloudRecurringWaiting,
+                      style: Theme.of(context).textTheme.bodySmall)
+                  : TextButton(
+                      onPressed:
+                          busy || activeBook.offline || !activeBook.canCreate
+                              ? null
+                              : () => run(() => adopt(activeBook, local)),
+                      child: Text(l.cloudRecurringReview))),
+        if (activeBook.rules.isEmpty && old.isEmpty)
+          BeeEmptyState(
+              title: l.recurringTransactionEmpty,
+              action: activeBook.canCreate
+                  ? BeeButton(
+                      label: l.recurringTransactionAdd,
+                      onPressed: () => edit(activeBook))
+                  : null),
+        for (final row in activeBook.rules)
+          Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: BeeRecurringBillCard(
+                  title: row.name,
+                  ledger: activeBook.ledger.name,
+                  frequency: recurringEditorIntervalLabel(
+                      l,
+                      RecurringFrequency.fromString(
+                          row.config['frequency'] as String),
+                      row.config['interval'] as int),
+                  icon: const BeeLineIcon('Repeat2'),
+                  amount: Text([
+                    row.tx['amount'],
+                    activeBook.currencyFor(row.tx),
+                  ].where((value) => value != null).join(' ')),
+                  note: row.displayNote,
+                  enabled: row.status == 'active' || row.status == 'executing',
+                  toggleLabel: l.recurringTransactionTitle,
+                  busy: busy ||
+                      (!activeBook.offline && row.status == 'executing'),
+                  nextRunCaption: l.cloudRecurringOwner,
+                  nextRunLabel: row.status == 'paused'
+                      ? l.v4RecurringStatusPaused
+                      : row.next?.substring(0, 10) ??
+                          l.v4RecurringStatusCompleted,
+                  onOpen: row.canEdit ? () => edit(activeBook, row: row) : null,
+                  onToggle: !row.canEdit ||
+                          activeBook.offline ||
+                          row.status == 'completed'
+                      ? null
+                      : (v) => run(() async {
+                            await activeBook.change({
+                              'action': v ? 'resume' : 'pause',
+                              'record_id': row.id,
+                              'expected_revision': row.revision,
+                              'confirm': true
+                            });
+                          }))),
+      ]);
+    }
+
     return V4PageScaffold(
         body: Column(children: [
       BeePageHeader(
@@ -246,140 +390,21 @@ class _CloudRecurringPageState extends ConsumerState<CloudRecurringPage>
                             currentLedgerId: id);
                         if (mounted && next != null) {
                           setState(() => selected = next);
+                          final nextState =
+                              ref.read(cloudRuleBookProvider(next));
+                          if (nextState.hasValue || nextState.hasError) {
+                            final _ = ref.refresh(cloudRuleBookProvider(next));
+                          }
                         }
                       }),
             BeeIconButton(
                 label: l.recurringTransactionAdd,
                 icon: const BeeLineIcon('Plus'),
-                // 连不上 Cloud（拿不到规则书）或只有离线缓存时，云端编辑器存不了，
-                // 退化成「先在本机建规则」，联网后由同步引擎自动交接。
-                onPressed: busy
-                    ? null
-                    : book == null || book.offline
-                        ? createLocalRule
-                        : book.canCreate
-                            ? () => edit(book)
-                            : null),
+                onPressed: book != null && book.canCreate && !busy
+                    ? () => edit(book)
+                    : null),
           ]),
-      Expanded(
-          child: data.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => _unreachableBody(l, e, old),
-              data: (book) =>
-                  ListView(padding: const EdgeInsets.all(17), children: [
-                    BeeRecurringUsageNotice(
-                        title: book.ledger.name,
-                        description: book.offline
-                            ? l.cloudRecurringCached
-                            : book.schedulerEnabled
-                                ? l.cloudRecurringOwner
-                                : l.cloudRecurringPausedService),
-                    FutureBuilder<List<RuleJson>>(
-                        future: storedDrafts(book),
-                        builder: (_, s) => Column(children: [
-                              for (final draft in s.data ?? <RuleJson>[])
-                                ListTile(
-                                    title: Text(l.cloudRecurringDraft),
-                                    subtitle:
-                                        Text(draft['data']['name'].toString()),
-                                    trailing: IconButton(
-                                        icon: const Icon(Icons.close),
-                                        tooltip: l.commonRemove,
-                                        onPressed: () async {
-                                          final prefs = await SharedPreferences
-                                              .getInstance();
-                                          await prefs.remove(
-                                              '${book.draftKey}.${draft['record_id'] ?? draft['client_id']}');
-                                          if (mounted) setState(() {});
-                                        }),
-                                    onTap: () => edit(book,
-                                        draft: draft,
-                                        row: book.rules
-                                            .where((r) =>
-                                                r.id == draft['record_id'])
-                                            .firstOrNull)),
-                            ])),
-                    if (old.isNotEmpty)
-                      Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: Text(l.cloudRecurringPending)),
-                    for (final local in old)
-                      ListTile(
-                          title: Text(local.note ??
-                              (local.type == 'transfer'
-                                  ? l.transferTitle
-                                  : local.type == 'income'
-                                      ? l.categoryIncome
-                                      : l.categoryExpense)),
-                          subtitle: Text([
-                            '${local.amount} · ${ruleDate(local.startDate)}',
-                            if (local.cloudHandoffIssue == 'similar')
-                              l.cloudRecurringSimilar,
-                            if (local.cloudHandoffIssue == 'history')
-                              l.cloudRecurringManualReview,
-                            if (local.cloudHandoffIssue == 'invalid')
-                              l.cloudRecurringInvalid,
-                          ].join('\n')),
-                          trailing: local.cloudHandoffIssue == null
-                              ? Text(l.cloudRecurringWaiting,
-                                  style: Theme.of(context).textTheme.bodySmall)
-                              : TextButton(
-                                  onPressed:
-                                      busy || book.offline || !book.canCreate
-                                          ? null
-                                          : () => run(() => adopt(book, local)),
-                                  child: Text(l.cloudRecurringReview))),
-                    if (book.rules.isEmpty && old.isEmpty)
-                      BeeEmptyState(
-                          title: l.recurringTransactionEmpty,
-                          action: book.canCreate
-                              ? BeeButton(
-                                  label: l.recurringTransactionAdd,
-                                  onPressed: () => edit(book))
-                              : null),
-                    for (final row in book.rules)
-                      Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: BeeRecurringBillCard(
-                              title: row.name,
-                              ledger: book.ledger.name,
-                              frequency: recurringEditorIntervalLabel(
-                                  l,
-                                  RecurringFrequency.fromString(
-                                      row.config['frequency'] as String),
-                                  row.config['interval'] as int),
-                              icon: const BeeLineIcon('Repeat2'),
-                              amount: Text([
-                                row.tx['amount'],
-                                book.currencyFor(row.tx),
-                              ].where((value) => value != null).join(' ')),
-                              note: row.displayNote,
-                              enabled: row.status == 'active' ||
-                                  row.status == 'executing',
-                              toggleLabel: l.recurringTransactionTitle,
-                              busy: busy ||
-                                  (!book.offline && row.status == 'executing'),
-                              nextRunCaption: l.cloudRecurringOwner,
-                              nextRunLabel: row.status == 'paused'
-                                  ? l.v4RecurringStatusPaused
-                                  : row.next?.substring(0, 10) ??
-                                      l.v4RecurringStatusCompleted,
-                              onOpen: row.canEdit
-                                  ? () => edit(book, row: row)
-                                  : null,
-                              onToggle: !row.canEdit ||
-                                      book.offline ||
-                                      row.status == 'completed'
-                                  ? null
-                                  : (v) => run(() async {
-                                        await book.change({
-                                          'action': v ? 'resume' : 'pause',
-                                          'record_id': row.id,
-                                          'expected_revision': row.revision,
-                                          'confirm': true
-                                        });
-                                      }))),
-                  ])))
+      Expanded(child: buildBody())
     ]));
   }
 }
