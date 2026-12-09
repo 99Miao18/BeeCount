@@ -1,7 +1,7 @@
 name: beecount
 description: "A new Flutter project."
 publish_to: 'none'
-version: 4.38.0+38
+version: 4.39.0+39
 
 environment:
   sdk: ^3.6.0

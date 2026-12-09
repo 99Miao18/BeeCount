@@ -8,6 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/db.dart';
 import '../../data/repositories/base_repository.dart';
+import '../../data/repositories/local/local_repository.dart';
+import '../../utils/shared_ledger_picker_filter.dart';
 import 'recurring_handoff.dart';
 
 final _activeReads = <String, Object>{};
@@ -64,29 +66,13 @@ Future<CloudRuleBook> refreshRecurringRuleBook({
       throw CloudNotAuthenticatedException();
     }
     final cached = readCachedRuleBook(prefs, api, ledger, scope);
-    response['categories'] = refs != null
-        ? [
-            for (final c in refs.categories)
-              {
-                'id': c.syncId,
-                'name': c.name,
-                'kind': c.kind,
-                'icon': c.icon,
-                'parent_id': c.parentSyncId,
-              }
-          ]
-        : cached?.options('categories') ??
-            [
-              if (!ledger.isShared)
-                for (final c in await repo.getAllCategories())
-                  if (c.syncId != null)
-                    {
-                      'id': c.syncId,
-                      'name': c.name,
-                      'kind': c.kind,
-                      'icon': c.icon
-                    }
-            ];
+    // 定制：分类只取「当前账本」的。上游这里直接用 shared-resources 返回的
+    // refs.categories，而那是**按 owner 返回的全部账本并集** —— 多账本里的
+    // 同名分类（餐饮 / 食 / 支付宝）会在选择器里叠成一堆，甚至把别的账本的
+    // 分类挂到这笔规则上。改为本地按账本过滤：取消/新建规则时看到的就是本账本
+    // 的分类；空账本交给编辑器显示「新建/从其他账本复制」空态，绝不回退全集。
+    response['categories'] =
+        await _ledgerScopedCategoryOptions(repo, ledger.id);
     response['accounts'] = refs != null
         ? [
             for (final a in refs.accounts)
@@ -114,4 +100,32 @@ Future<CloudRuleBook> refreshRecurringRuleBook({
   } finally {
     if (identical(_activeReads[scope], read)) _activeReads.remove(scope);
   }
+}
+
+/// 当前账本可用的分类，转成规则接口使用的 JSON 选项（id 用 syncId）。
+///
+/// 与记账页/筛选页同一口径：`filterCategoriesForLedger` 已按账本收敛，Editor
+/// 在共享账本下拿到的是该账本的镜像分类（synthetic id），Owner 拿到主表本账本行。
+Future<List<Map<String, dynamic>>> _ledgerScopedCategoryOptions(
+    BaseRepository repo, int ledgerId) async {
+  if (repo is! LocalRepository) return const [];
+  final all = await repo.getAllCategories();
+  final scope = await repo.db.loadLedgerPickerContext(ledgerId);
+  final visible = await repo.db
+      .filterCategoriesForLedger(all, scope, topLevelOnly: false);
+  final syncIdById = <int, String>{
+    for (final c in visible)
+      if ((c.syncId ?? '').isNotEmpty) c.id: c.syncId!,
+  };
+  return [
+    for (final c in visible)
+      if ((c.syncId ?? '').isNotEmpty)
+        {
+          'id': c.syncId,
+          'name': c.name,
+          'kind': c.kind,
+          'icon': c.icon,
+          'parent_id': c.parentId == null ? null : syncIdById[c.parentId],
+        }
+  ];
 }
