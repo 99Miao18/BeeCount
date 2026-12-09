@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/db.dart';
 import '../../data/repositories/base_repository.dart';
 import '../../data/repositories/local/local_repository.dart';
+import '../../services/system/logger_service.dart';
 import '../../utils/shared_ledger_picker_filter.dart';
 import 'recurring_handoff.dart';
 
@@ -125,8 +126,10 @@ Future<List<Map<String, dynamic>>> _ledgerScopedCategoryOptions(
   // 出现别的账本的分类）。与筛选页/记账页同一口径，再收敛到「本账本用过的分类」，
   // 二级分类连带保留祖先链；一笔都没用过时退回全量，否则连第一笔都建不了规则。
   var effective = visible;
+  var usedCount = 0;
   if (scope != null && scope.isEditorInShared) {
     final used = await repo.db.usedCategorySyncIdsForLedger(ledgerId);
+    usedCount = used.length;
     if (used.isNotEmpty) {
       final byId = {for (final c in visible) c.id: c};
       final keep = <int>{};
@@ -147,6 +150,11 @@ Future<List<Map<String, dynamic>>> _ledgerScopedCategoryOptions(
       if (narrowed.isNotEmpty) effective = narrowed;
     }
   }
+  // 诊断：Editor 报"分类不是本账本"时看这一行 —— 镜像是 owner 全集，
+  // used>0 时必须收敛成功（采用应明显小于镜像）。
+  logger.info('CloudRecurring', '规则分类口径',
+      '账本=$ledgerId editor=${scope?.isEditorInShared} 镜像=${visible.length} '
+          '用过=$usedCount 采用=${effective.length}');
   final syncIdById = <int, String>{
     for (final c in effective)
       if ((c.syncId ?? '').isNotEmpty) c.id: c.syncId!,
