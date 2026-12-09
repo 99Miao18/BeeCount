@@ -24,10 +24,10 @@ bool _isTransientRecurringReadError(Object error) =>
 
 /// 缓存键版本。
 ///
-/// v3：分类选项改为「只取当前账本」后，旧快照里存的是 owner 全部账本的并集
-/// （实测有一条 69 条全库分类的记录）——离线时会读到它，正是"串账本"的根源。
-/// 升版本号让所有旧快照自然失效，升级后首次联网重新拉取。
-const _recurringCacheKeyPrefix = 'recurring-cache.v3.';
+/// v4：Editor 的分类再收敛到「本账本用过的」之后又变了语义 —— 旧快照（v3）
+/// 里存的是 owner 全部账本的并集（实测有一条 69 条全库分类的记录），离线读到
+/// 就会串账本。升版本让旧快照全部失效，升级后首次联网重新拉取。
+const _recurringCacheKeyPrefix = 'recurring-cache.v4.';
 
 CloudRuleBook? readCachedRuleBook(SharedPreferences prefs,
     BeeCountCloudProvider api, Ledger ledger, String scope) {
@@ -120,12 +120,39 @@ Future<List<Map<String, dynamic>>> _ledgerScopedCategoryOptions(
   final scope = await repo.db.loadLedgerPickerContext(ledgerId);
   final visible = await repo.db
       .filterCategoriesForLedger(all, scope, topLevelOnly: false);
+  // Editor 的镜像来自 /shared-resources，是**按 owner 返回的全部账本并集**，
+  // 按 ledgerSyncId 过滤挡不住同一 owner 的其它账本分类（现场：YO 的周期账单里
+  // 出现别的账本的分类）。与筛选页/记账页同一口径，再收敛到「本账本用过的分类」，
+  // 二级分类连带保留祖先链；一笔都没用过时退回全量，否则连第一笔都建不了规则。
+  var effective = visible;
+  if (scope != null && scope.isEditorInShared) {
+    final used = await repo.db.usedCategorySyncIdsForLedger(ledgerId);
+    if (used.isNotEmpty) {
+      final byId = {for (final c in visible) c.id: c};
+      final keep = <int>{};
+      for (final c in visible) {
+        final sid = c.syncId;
+        if (sid == null || !used.contains(sid)) continue;
+        keep.add(c.id);
+        var parentId = c.parentId;
+        var guard = 0;
+        while (parentId != null &&
+            byId.containsKey(parentId) &&
+            guard++ < 8) {
+          keep.add(parentId);
+          parentId = byId[parentId]?.parentId;
+        }
+      }
+      final narrowed = visible.where((c) => keep.contains(c.id)).toList();
+      if (narrowed.isNotEmpty) effective = narrowed;
+    }
+  }
   final syncIdById = <int, String>{
-    for (final c in visible)
+    for (final c in effective)
       if ((c.syncId ?? '').isNotEmpty) c.id: c.syncId!,
   };
   return [
-    for (final c in visible)
+    for (final c in effective)
       if ((c.syncId ?? '').isNotEmpty)
         {
           'id': c.syncId,
