@@ -162,6 +162,22 @@ class _CloudRecurringPageState extends ConsumerState<CloudRecurringPage>
     await sync.pull(local.ledgerId.toString());
   }
 
+  /// 创建入口分流。
+  ///
+  /// 离线（页面读的是缓存 `book.offline`）→ 直接建**本机规则**：写本地表、
+  /// cloudRuleId 为空，联网后由 SyncEngine 自动交接。
+  /// 在线 → 走 Cloud 编辑器（带草稿机制，草稿由用户再次打开时提交）。
+  ///
+  /// 现场教训：离线时点「+」走的是 Cloud 编辑器，存成"本机草稿·待提交"，
+  /// 而草稿不参与自动交接，看起来就是"规则建了但永远不交接"。
+  void _createRule(CloudRuleBook book) {
+    if (book.offline) {
+      unawaited(createLocalRule());
+    } else {
+      unawaited(edit(book));
+    }
+  }
+
   DateTime? _lastHandoffAttempt;
 
   /// 立即触发一次同步：SyncEngine 会在推送前先做周期规则交接
@@ -361,7 +377,7 @@ class _CloudRecurringPageState extends ConsumerState<CloudRecurringPage>
               action: activeBook.canCreate
                   ? BeeButton(
                       label: l.recurringTransactionAdd,
-                      onPressed: () => edit(activeBook))
+                      onPressed: () => _createRule(activeBook))
                   : null),
         for (final row in activeBook.rules)
           Padding(
@@ -432,7 +448,7 @@ class _CloudRecurringPageState extends ConsumerState<CloudRecurringPage>
                 label: l.recurringTransactionAdd,
                 icon: const BeeLineIcon('Plus'),
                 onPressed: book != null && book.canCreate && !busy
-                    ? () => edit(book)
+                    ? () => _createRule(book)
                     : null),
           ]),
       Expanded(child: buildBody())
