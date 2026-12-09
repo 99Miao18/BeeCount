@@ -162,6 +162,29 @@ class _CloudRecurringPageState extends ConsumerState<CloudRecurringPage>
     await sync.pull(local.ledgerId.toString());
   }
 
+  DateTime? _lastHandoffAttempt;
+
+  /// 立即触发一次同步：SyncEngine 会在推送前先做周期规则交接
+  /// （`_adoptBeforeUpload`），所以"同步"就是"交接"。
+  Future<void> _handoffNow() async {
+    if (busy) return;
+    _lastHandoffAttempt = DateTime.now();
+    await run(() => PostProcessor.sync(ref, ledgerId: ledgerId));
+  }
+
+  /// 页面打开/刷新时补交一次：断网建的规则没有本地变更记录，
+  /// 不主动推一次就永远等不到 `_adoptBeforeUpload`。10 秒节流防重入。
+  void _maybeHandoff(List<RecurringTransaction> pending) {
+    if (busy || pending.every((r) => r.cloudHandoffIssue != null)) return;
+    final now = DateTime.now();
+    final last = _lastHandoffAttempt;
+    if (last != null && now.difference(last) < const Duration(seconds: 10)) {
+      return;
+    }
+    _lastHandoffAttempt = now;
+    unawaited(PostProcessor.sync(ref, ledgerId: ledgerId));
+  }
+
   /// 断网时也能建/改规则：直接开本机的规则表单，写完存本地表。
   /// 这类规则 cloudRuleId 为空，联网后由 SyncEngine 自动交接给 Cloud
   /// （见 sync_engine_recurring.dart 的 _adoptLocalRules），交接前本机不生成流水。
@@ -248,6 +271,11 @@ class _CloudRecurringPageState extends ConsumerState<CloudRecurringPage>
         .where((r) =>
             r.cloudHandoffScope == null || r.cloudHandoffScope == book?.scope)
         .toList();
+    if (old.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _maybeHandoff(old);
+      });
+    }
     Widget buildBody() {
       if (book == null) {
         return data.when(
@@ -316,8 +344,11 @@ class _CloudRecurringPageState extends ConsumerState<CloudRecurringPage>
                   l.cloudRecurringInvalid,
               ].join('\n')),
               trailing: local.cloudHandoffIssue == null
-                  ? Text(l.cloudRecurringWaiting,
-                      style: Theme.of(context).textTheme.bodySmall)
+                  // 断网期间建的规则不会因为"没有本地变更"而自动推送，
+                  // 给它一个显式出口，免得一直卡在"等待同步"。
+                  ? TextButton(
+                      onPressed: busy ? null : _handoffNow,
+                      child: Text(l.cloudRecurringSyncNow))
                   : TextButton(
                       onPressed:
                           busy || activeBook.offline || !activeBook.canCreate

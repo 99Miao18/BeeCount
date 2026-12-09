@@ -4508,6 +4508,7 @@
   "cloudRecurringPending": "本机周期账单",
   "cloudRecurringWaiting": "等待同步",
   "cloudRecurringReview": "核对",
+  "cloudRecurringSyncNow": "立即同步",
   "cloudRecurringSimilar": "Cloud 有相似账单，请选择关联或分别保留。",
   "cloudRecurringInvalid": "请核对关联的分类、账户和记账日期。",
   "cloudRecurringAdopt": "交给 Cloud",

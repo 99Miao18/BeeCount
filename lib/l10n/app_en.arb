@@ -5179,6 +5179,7 @@
   "cloudRecurringPending": "Local recurring bills",
   "cloudRecurringWaiting": "Waiting for sync",
   "cloudRecurringReview": "Review",
+  "cloudRecurringSyncNow": "Sync now",
   "cloudRecurringSimilar": "A similar Cloud rule exists. Link it or keep both.",
   "cloudRecurringInvalid": "Check the linked category, account and schedule.",
   "cloudRecurringAdopt": "Transfer to Cloud",
