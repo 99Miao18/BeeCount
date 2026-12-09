@@ -22,9 +22,16 @@ bool _isTransientRecurringReadError(Object error) =>
     (error is RecurringRuleException &&
         (error.status >= 500 || error.status == 429));
 
+/// 缓存键版本。
+///
+/// v3：分类选项改为「只取当前账本」后，旧快照里存的是 owner 全部账本的并集
+/// （实测有一条 69 条全库分类的记录）——离线时会读到它，正是"串账本"的根源。
+/// 升版本号让所有旧快照自然失效，升级后首次联网重新拉取。
+const _recurringCacheKeyPrefix = 'recurring-cache.v3.';
+
 CloudRuleBook? readCachedRuleBook(SharedPreferences prefs,
     BeeCountCloudProvider api, Ledger ledger, String scope) {
-  final raw = prefs.getString('recurring-cache.$scope');
+  final raw = prefs.getString('$_recurringCacheKeyPrefix$scope');
   if (raw == null) return null;
   try {
     final snapshot = jsonDecode(raw) as RuleJson;
@@ -51,7 +58,7 @@ Future<CloudRuleBook> refreshRecurringRuleBook({
   final external = ledger.syncId ?? ledger.id.toString();
   final scope = ruleScope(api, userId, external);
   final prefs = await SharedPreferences.getInstance();
-  final key = 'recurring-cache.$scope';
+  final key = '$_recurringCacheKeyPrefix$scope';
   final auth = api.auth;
   final read = Object();
   _activeReads[scope] = read;
