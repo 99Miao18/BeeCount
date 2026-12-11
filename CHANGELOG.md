@@ -6,6 +6,19 @@
 
 ---
 
+## 4.49.0 (2026-12-11)
+
+### 修复：4.48 的错误文案没真正生效
+
+- 4.48 只改了页面渲染，但引擎在 `checkSyncHealth` 的 catch 里已经把异常转成了
+  字符串（`error: e.toString()`），页面拿到的是 `String`，`cloudErrorText()`
+  认不出类型，原样输出 → 用户仍看到 `检测失败：CloudNetworkException: ...`。
+- 修法：`SyncHealthReport.error` 字段与 `copyWithError` 改为保存 **异常对象**
+  （`Object?`），引擎不再 `toString()`；页面统一 `cloudErrorText(...)` 翻译。
+  `SyncResult.error` 保持 `String?` 不变，避免影响推送结果链。
+
+---
+
 ## 4.48.0 (2026-12-11)
 
 ### 云同步页两处改进

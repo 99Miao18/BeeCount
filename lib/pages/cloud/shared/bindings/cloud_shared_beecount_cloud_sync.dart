@@ -519,9 +519,8 @@ class _CloudSharedSyncControlsState
           title,
           const SizedBox(height: 8),
           Text(
-            l10n.syncHealthCheckFailed(_checkError != null
-                ? cloudErrorText(_checkError!)
-                : (effective.error ?? '')),
+            l10n.syncHealthCheckFailed(
+                cloudErrorText(_checkError ?? effective.error ?? '')),
             style: const TextStyle(color: Colors.red, fontSize: 12),
           ),
           if (effective.recentConflicts > 0) _recentConflictHint(context, effective.recentConflicts),

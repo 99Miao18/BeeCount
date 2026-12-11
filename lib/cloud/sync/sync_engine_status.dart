@@ -173,7 +173,7 @@ extension SyncEngineHealthChecks on SyncEngine {
         tags: SyncCountPair(local: localTags, remote: -1),
         unpushedChanges: unpushed,
         recentConflicts: _receiptScope == receiptScope ? conflicts : 0,
-        error: e.toString(),
+        error: e,
       );
     }
   }

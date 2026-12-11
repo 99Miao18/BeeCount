@@ -1468,7 +1468,7 @@ class SyncHealthReport {
     this.error,
   });
 
-  factory SyncHealthReport.error(String message) => const SyncHealthReport(
+  factory SyncHealthReport.error(Object message) => const SyncHealthReport(
         ledgerTx: SyncCountPair.missing(),
         ledgerAttachments: SyncCountPair.missing(),
         ledgerBudgets: SyncCountPair.missing(),
@@ -1482,7 +1482,7 @@ class SyncHealthReport {
         unpushedChanges: 0,
       ).copyWithError(message);
 
-  SyncHealthReport copyWithError(String message) => SyncHealthReport(
+  SyncHealthReport copyWithError(Object message) => SyncHealthReport(
         ledgerTx: ledgerTx,
         ledgerAttachments: ledgerAttachments,
         ledgerBudgets: ledgerBudgets,
@@ -1520,7 +1520,10 @@ class SyncHealthReport {
 
   final int unpushedChanges;
   final int recentConflicts;
-  final String? error;
+  /// 失败原因。保留异常对象（而不是 `e.toString()`），UI 才能按类型翻译成
+  /// 人话；直接存字符串会把 `CloudNetworkException: ...` 这类内部类名
+  /// 甩到用户脸上。
+  final Object? error;
 
   bool get hasDiff {
     if (error != null) return false;
