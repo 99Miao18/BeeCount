@@ -258,8 +258,11 @@ class _CloudBackupControlsState extends ConsumerState<CloudBackupControls> {
                                         ? l.mineUploadSynced
                                         : null,
                     onTap: () => _download(sync, ledgerId)),
+                // 账号行（登录 / 点击退出登录）对所有「需要登录的后端」都显示。
+                // 原先只给 supabase，导致自建 BeeCount Cloud 用户看不到退出入口。
                 if (!isLocalMode &&
-                    config.type == CloudBackendType.supabase) ...[
+                    (config.type == CloudBackendType.supabase ||
+                        config.type == CloudBackendType.beecountCloud)) ...[
                   const SizedBox(height: 12),
                   BeeCloudBackupAction(
                       title: user == null

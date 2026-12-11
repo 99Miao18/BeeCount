@@ -1733,22 +1733,26 @@ class BeeCountCloudAuthService implements CloudAuthService {
   @override
   Future<void> signOut() async {
     final session = _session;
-    if (session == null) {
-      return;
+    if (session != null) {
+      try {
+        await _request(
+          method: 'POST',
+          path: '/auth/logout',
+          body: {'refresh_token': session.refreshToken},
+          accessToken: session.accessToken,
+        );
+      } catch (_) {
+        // Ignore network/logout errors and clear local session directly.
+      }
     }
-
-    try {
-      await _request(
-        method: 'POST',
-        path: '/auth/logout',
-        body: {'refresh_token': session.refreshToken},
-        accessToken: session.accessToken,
-      );
-    } catch (_) {
-      // Ignore network/logout errors and clear local session directly.
-    } finally {
-      await _clearSession();
-    }
+    // 登出必须同时清掉「静默重登」用的账号密码：否则下一次鉴权会拿保存的
+    // 凭证把用户又登回去，界面上的退出登录就形同虚设（尤其离线登出后恢复网络）。
+    _recoveryEmail = null;
+    _recoveryPassword = null;
+    _silentRecoveryCooldownUntil = null;
+    _lastRefreshFailure = null;
+    _lastRecoveryFailure = null;
+    await _clearSession();
   }
 
   @override

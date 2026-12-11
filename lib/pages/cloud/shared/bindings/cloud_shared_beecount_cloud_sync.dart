@@ -50,7 +50,9 @@ class _CloudSharedSyncControlsState
   bool _autoSyncing = false;
   bool _relogging = false;
   bool _recheckingVersion = false;
-  String? _checkError;
+  /// 存异常对象而不是字符串：渲染时才能过 [cloudErrorText] 翻译成人话，
+  /// 否则会把 `CloudNetworkException: ...` 这种内部类名直接怼给用户。
+  Object? _checkError;
 
   @override
   void initState() {
@@ -175,9 +177,11 @@ class _CloudSharedSyncControlsState
           if (active()) setState(() => _latestReport = after);
         } catch (e) {
           if (mounted && active()) {
-            setState(() => _checkError = e.toString());
+            setState(() => _checkError = e);
             showBeeToast(
-                context, '${AppLocalizations.of(context).commonFailed}: $e',
+                context,
+                '${AppLocalizations.of(context).commonFailed}: '
+                '${cloudErrorText(e)}',
                 tone: BeeTone.error);
           }
         } finally {
@@ -192,7 +196,7 @@ class _CloudSharedSyncControlsState
         ref.read(syncStatusRefreshProvider.notifier).state++;
       }
     } catch (e) {
-      if (active()) setState(() => _checkError = e.toString());
+      if (active()) setState(() => _checkError = e);
     } finally {
       if (mounted) {
         setState(() {
@@ -515,7 +519,9 @@ class _CloudSharedSyncControlsState
           title,
           const SizedBox(height: 8),
           Text(
-            l10n.syncHealthCheckFailed(_checkError ?? effective.error ?? ''),
+            l10n.syncHealthCheckFailed(_checkError != null
+                ? cloudErrorText(_checkError!)
+                : (effective.error ?? '')),
             style: const TextStyle(color: Colors.red, fontSize: 12),
           ),
           if (effective.recentConflicts > 0) _recentConflictHint(context, effective.recentConflicts),
