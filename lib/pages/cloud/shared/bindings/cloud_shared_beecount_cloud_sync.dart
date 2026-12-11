@@ -11,11 +11,12 @@ import '../../../../cloud/cloud_version_policy.dart';
 import '../../../../widgets/cloud_version_notice_card.dart';
 import 'package:beecount_ui/beecount_ui.dart';
 import 'package:beecount_business_ui/cloud_shared.dart';
+import '../../../shared/dialogs/app_dialogs.dart' show AppDialog;
 import '../../../shared/scaffold/widgets/page_scaffold.dart';
 import 'cloud_shared_user.dart';
 import 'cloud_error_text.dart';
 import '../../../../providers/sync_providers.dart'
-    show beecountCloudProviderInstance;
+    show beecountCloudProviderInstance, activeCloudRuntimeProvider;
 import '../../../../styles/tokens.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../cloud/sync/sync_engine.dart';
@@ -348,6 +349,8 @@ class _CloudSharedSyncControlsState
       return BeeCloudSharedAction(
         icon: const BeeLineIcon('ShieldCheck', size: 21),
         title: user.email ?? l10n.mineLoggedInEmail,
+        subtitle: l10n.mineLogoutSubtitle,
+        onTap: _logout,
       );
     }
 
@@ -397,6 +400,56 @@ class _CloudSharedSyncControlsState
         if (mounted) ref.read(syncStatusRefreshProvider.notifier).state++;
       },
     );
+  }
+
+  /// 退出登录（自建云）。
+  ///
+  /// 三步缺一不可：
+  /// 1. `signOut()` 清会话（内部同时清掉静默重登用的内存凭证）；
+  /// 2. **清 config 里保存的邮箱/密码** —— 否则未登录状态下「重新登录」按钮
+  ///    会拿配置里的密码一键把人登回去，退出形同虚设；
+  /// 3. 让用户态 provider 重新求值，账号卡才会切回「登录」。
+  Future<void> _logout() async {
+    final l10n = AppLocalizations.of(context);
+    final confirmed = await AppDialog.confirm<bool>(
+          context,
+          title: l10n.mineLogoutConfirmTitle,
+          message: l10n.mineLogoutConfirmMessage,
+          okLabel: l10n.mineLogoutButton,
+          cancelLabel: l10n.commonCancel,
+        ) ??
+        false;
+    if (!confirmed || !mounted) return;
+
+    try {
+      final provider = await ref.read(beecountCloudProviderInstance.future);
+      await provider?.auth.signOut();
+    } catch (e, st) {
+      logger.warning('CloudSync', '退出登录失败: $e', st);
+    }
+
+    try {
+      final cfg = ref.read(activeCloudConfigProvider).valueOrNull;
+      if (cfg != null) {
+        await ref.read(activeCloudRuntimeProvider.notifier).saveOnly(
+              CloudServiceConfig(
+                type: cfg.type,
+                name: cfg.name,
+                beecountCloudBaseUrl: cfg.beecountCloudBaseUrl,
+                beecountCloudApiPrefix: cfg.beecountCloudApiPrefix,
+                beecountCloudEmail: null,
+                beecountCloudPassword: null,
+              ),
+            );
+      }
+    } catch (e, st) {
+      logger.warning('CloudSync', '清除已保存的云账号密码失败: $e', st);
+    }
+
+    if (!mounted) return;
+    ref.invalidate(cloudSharedUserProvider);
+    ref.invalidate(activeCloudConfigProvider);
+    ref.read(syncStatusRefreshProvider.notifier).state++;
   }
 
   /// 同步说明(可折叠):增量/全量、何时走全量、断点续传、排查入口。
