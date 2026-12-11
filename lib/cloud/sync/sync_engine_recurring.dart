@@ -36,12 +36,16 @@ extension RecurringHandoffSync on SyncEngine {
     final unresolved = await (db.select(db.recurringTransactions)
           ..where((r) => r.ledgerId.equals(ledger.id) & r.cloudRuleId.isNull()))
         .get();
-    if (unresolved.isEmpty ||
-        !await CloudServiceStore().usesCloudRecurringRules()) {
+    if (unresolved.isEmpty) return {};
+    if (!await CloudServiceStore().usesCloudRecurringRules()) {
+      logger.info('SyncEngine',
+          '周期规则交接跳过：Cloud 未启用规则能力 ledger=${ledger.id} 待交接=${unresolved.length}');
       return {};
     }
     if (unresolved.any((r) =>
         r.cloudHandoffIssue == null || r.cloudHandoffIssue == 'invalid')) {
+      logger.info('SyncEngine',
+          '周期规则交接开始 ledger=${ledger.id} 待交接=${unresolved.length}');
       final work = _recurringInFlight.putIfAbsent(
           ledger.id, () => _adoptLocalRules(ledger, unresolved));
       try {
@@ -157,6 +161,12 @@ extension RecurringHandoffSync on SyncEngine {
         }
       }
     }
+    final after = await (db.select(db.recurringTransactions)
+          ..where((r) => r.ledgerId.equals(ledger.id) & r.cloudRuleId.isNull()))
+        .get();
+    logger.info('SyncEngine',
+        '周期规则交接结束 ledger=${ledger.id} 剩余未交接=${after.length} '
+            '标记=${after.map((r) => r.cloudHandoffIssue ?? '-').join(',')}');
   }
 
   Future<void> _flagRecurring(int id, String scope, String issue) => (db
@@ -166,4 +176,17 @@ extension RecurringHandoffSync on SyncEngine {
             r.cloudRuleId.isNull() &
             (r.cloudHandoffKey.isNull() | r.cloudHandoffScope.equals(scope))))
       .write(RecurringTransactionsCompanion(cloudHandoffIssue: d.Value(issue)));
+
+  Future<void> _warmRecurringRulesCache(int ledgerId) async {
+    try {
+      if (!await CloudServiceStore().usesCloudRecurringRules(allowNetworkProbe: false)) return;
+      final auth = provider.auth;
+      final userId = auth is BeeCountCloudAuthService ? auth.currentUserId : null;
+      final ledger = await repo.getLedgerById(ledgerId);
+      if (userId == null || ledger?.syncId == null) return;
+      await refreshRecurringRuleBook(api: provider, ledger: ledger!, repo: repo, userId: userId);
+    } catch (_) {
+      // Cache warmup is best effort and leaves the sync result untouched.
+    }
+  }
 }

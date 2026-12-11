@@ -20,7 +20,8 @@ import '../../../providers.dart';
 import '../../../services/data/recurring_transaction_service.dart';
 import '../../../utils/category_utils.dart';
 import '../../../utils/currencies.dart';
-import '../../category/editor/bindings/category_line_icon_names.dart';
+import '../../shared/resources/bindings/category_icon_glyph.dart';
+import '../../shared/resources/bindings/category_copy_sheet.dart';
 import '../../shared/currency/currency_flag.dart';
 import '../../shared/selectors/currency_picker_sheet.dart';
 import '../../shared/selectors/ledger_selector_dialog.dart';
@@ -186,10 +187,52 @@ class _CloudRuleEditorState extends ConsumerState<CloudRuleEditor> {
     if (mounted && !busy) updateDraft(() {});
   }
 
+  /// 分类 / 账户都来自 Cloud 快照。新建或复制分类后必须重新取一次，
+  /// 否则本页候选还是打开时的旧快照（用户会以为没建成功）。
+  Future<void> reloadBook() async {
+    final id = book.ledger.id;
+    ref.invalidate(cloudRuleBookProvider(id));
+    try {
+      final next = await ref.read(cloudRuleBookProvider(id).future);
+      if (mounted) setState(() => book = next);
+    } catch (_) {
+      // 离线时拿不到就用旧快照，不阻塞页面。
+    }
+  }
+
+  /// 当前账本没有任何分类：不给网格，直接给「新建」和「从其他账本复制」。
+  Future<void> showEmptyCategories() async {
+    final l10n = l;
+    final changed = await showBeeSheet<bool>(
+      context,
+      title: type == 'income' ? l10n.categoryIncome : l10n.categoryExpense,
+      child: Builder(builder: (sheetContext) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(l10n.categoryEmpty, textAlign: TextAlign.center),
+            const SizedBox(height: 8),
+            CategoryEmptyActions(
+              ledgerId: book.ledger.id,
+              kind: type,
+              // 建完 / 复制完先关掉这层，回到编辑器再刷新候选。
+              onChanged: () => Navigator.of(sheetContext).pop(true),
+            ),
+          ]),
+        );
+      }),
+    );
+    if (changed == true && mounted) await reloadBook();
+  }
+
   Future<void> selectCategory() async {
     FocusManager.instance.primaryFocus?.unfocus();
     final entries =
         book.options('categories').where((r) => r['kind'] == type).toList();
+    if (entries.isEmpty) {
+      await showEmptyCategories();
+      return;
+    }
     final ids = entries.map((r) => r['id']).toSet();
     BeeCategoryChoice choice(RuleJson entry, {bool includeChildren = false}) {
       final children = includeChildren
@@ -202,12 +245,21 @@ class _CloudRuleEditorState extends ConsumerState<CloudRuleEditor> {
         id: entry['id'] as String,
         label:
             CategoryUtils.displayName(entry['name'] as String, l, kind: type),
-        icon: BeeLineIcon(categoryLineIconNames[entry['icon']] ?? 'Shapes',
-            size: 18),
+        icon: CategoryIconGlyph(icon: entry['icon'] as String?, size: 18),
         enabled: children.isEmpty,
         children: children,
       );
     }
+
+    // 定制：parent_id 为空、或指向不在候选集合里的父，都按顶级处理；
+    // 同一 id 只保留一次，避免同名分类在网格里叠成好几排。
+    final seenIds = <String>{};
+    final topLevel = <RuleJson>[
+      for (final entry in entries)
+        if (!ids.contains(entry['parent_id']) &&
+            seenIds.add('${entry['id']}'))
+          entry
+    ];
 
     final selected = await showBeeDialog<String>(
       context,
@@ -220,8 +272,7 @@ class _CloudRuleEditorState extends ConsumerState<CloudRuleEditor> {
                     MediaQuery.viewPaddingOf(context).vertical) *
                 .62),
         child: BeeCategoryPicker(
-          items: entries
-              .where((r) => !ids.contains(r['parent_id']))
+          items: topLevel
               .map((r) => choice(r, includeChildren: true))
               .toList(),
           selected: resource('category', 'categories')?['id'] as String?,
@@ -464,7 +515,18 @@ class _CloudRuleEditorState extends ConsumerState<CloudRuleEditor> {
     });
   }
 
+  void _promoteLiveBookIfAvailable({required bool watch}) {
+    if (!book.offline) return;
+    final provider = cloudRuleBookProvider(book.ledger.id);
+    final live =
+        (watch ? ref.watch(provider) : ref.read(provider)).asData?.value;
+    if (live != null && !live.offline && live.scope == book.scope) {
+      book = live;
+    }
+  }
+
   Future<void> save() async {
+    _promoteLiveBookIfAvailable(watch: false);
     if (busy || !canSave) return;
     final change = changePayload();
     rule['transaction'] = (change['data'] as RuleJson)['transaction'];
@@ -580,6 +642,7 @@ class _CloudRuleEditorState extends ConsumerState<CloudRuleEditor> {
       key;
 
   Future<void> remove() async {
+    _promoteLiveBookIfAvailable(watch: false);
     if (busy || book.offline) return;
     if (await showBeeConfirm(context,
                 title: l.commonDelete,
@@ -678,6 +741,13 @@ class _CloudRuleEditorState extends ConsumerState<CloudRuleEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final wasOffline = book.offline;
+    _promoteLiveBookIfAvailable(watch: true);
+    if (wasOffline && !book.offline) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) schedulePreview();
+      });
+    }
     BeeRecurringEditorValue field(String label, String value, String icon,
             {VoidCallback? select, VoidCallback? clear, Widget? leading}) =>
         BeeRecurringEditorValue(
@@ -738,9 +808,8 @@ class _CloudRuleEditorState extends ConsumerState<CloudRuleEditor> {
                   select: selectCategory,
                   leading: category == null
                       ? null
-                      : BeeLineIcon(
-                          categoryLineIconNames[category['icon']] ?? 'Shapes',
-                          size: 22)),
+                      : CategoryIconGlyph(
+                          icon: category['icon'] as String?, size: 22)),
               BeeRecurringEditorField.account: field(
                   sourceTitle, accountValue(sourceKey), 'Wallet',
                   select: () => selectAccount(sourceKey, sourceTitle)),

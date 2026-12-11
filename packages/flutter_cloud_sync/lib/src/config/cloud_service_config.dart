@@ -13,12 +13,20 @@ enum CloudBackendType {
 class CloudServiceConfig {
   final CloudBackendType type;
   final String name; // UI 展示名称
+  final bool queueBeeCountChangesWhileLocal;
+
+  bool get tracksBeeCountChanges =>
+      (type == CloudBackendType.beecountCloud && valid) ||
+      (type == CloudBackendType.local && queueBeeCountChangesWhileLocal);
 
   // BeeCount Cloud 配置
   final String? beecountCloudBaseUrl;
   final String? beecountCloudApiPrefix;
   final String? beecountCloudEmail; // 保存的账号（用于记住账号功能）
   final String? beecountCloudPassword; // 保存的密码（用于记住账号功能）
+  /// 定制：同一台自建服务的其他入口地址（内网 IP / 蒲公英虚拟 IP / 域名）。
+  /// 只做「填进主地址框」的候选，真正生效的是 [beecountCloudBaseUrl]。
+  final List<String> beecountCloudAltUrls;
 
   // Supabase 配置
   final String? supabaseUrl;
@@ -45,11 +53,13 @@ class CloudServiceConfig {
   const CloudServiceConfig({
     required this.type,
     required this.name,
+    this.queueBeeCountChangesWhileLocal = false,
     // BeeCount Cloud
     this.beecountCloudBaseUrl,
     this.beecountCloudApiPrefix,
     this.beecountCloudEmail,
     this.beecountCloudPassword,
+    this.beecountCloudAltUrls = const [],
     // Supabase
     this.supabaseUrl,
     this.supabaseAnonKey,
@@ -72,6 +82,37 @@ class CloudServiceConfig {
   });
 
   String get id => type.name; // 使用类型作为id
+
+  /// 主地址 + 备用地址，去掉空值、尾斜杠与重复项（大小写不敏感）。
+  List<String> get beecountCloudAllUrls {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final raw in [beecountCloudBaseUrl ?? '', ...beecountCloudAltUrls]) {
+      final url = _normalizeUrl(raw);
+      if (url.isEmpty) continue;
+      if (seen.add(url.toLowerCase())) out.add(url);
+    }
+    return out;
+  }
+
+  static String _normalizeUrl(String raw) {
+    var url = raw.trim();
+    while (url.endsWith('/')) {
+      url = url.substring(0, url.length - 1);
+    }
+    return url;
+  }
+
+  static List<String> _altUrlsOf(Object? raw) {
+    if (raw is! List) return const [];
+    final out = <String>[];
+    for (final item in raw) {
+      if (item is! String) continue;
+      final url = _normalizeUrl(item);
+      if (url.isNotEmpty) out.add(url);
+    }
+    return out;
+  }
 
   bool get valid {
     switch (type) {
@@ -104,6 +145,7 @@ class CloudServiceConfig {
         'beecountCloudApiPrefix': beecountCloudApiPrefix,
         'beecountCloudEmail': beecountCloudEmail,
         'beecountCloudPassword': beecountCloudPassword,
+        'beecountCloudAltUrls': beecountCloudAltUrls,
         // Supabase
         'supabaseUrl': supabaseUrl,
         'supabaseAnonKey': supabaseAnonKey,
@@ -141,6 +183,7 @@ class CloudServiceConfig {
       beecountCloudApiPrefix: j['beecountCloudApiPrefix'] as String?,
       beecountCloudEmail: j['beecountCloudEmail'] as String?,
       beecountCloudPassword: j['beecountCloudPassword'] as String?,
+      beecountCloudAltUrls: _altUrlsOf(j['beecountCloudAltUrls']),
       // Supabase
       supabaseUrl: j['supabaseUrl'] as String?,
       supabaseAnonKey: j['supabaseAnonKey'] as String?,
@@ -164,9 +207,10 @@ class CloudServiceConfig {
   }
 
   // 本地存储配置(默认)
-  static CloudServiceConfig localStorage() => const CloudServiceConfig(
+  static CloudServiceConfig localStorage({bool queueBeeCountChanges = false}) => CloudServiceConfig(
         type: CloudBackendType.local,
         name: '__LOCAL_STORAGE__',
+        queueBeeCountChangesWhileLocal: queueBeeCountChanges,
       );
 
   String obfuscatedUrl() {

@@ -1,13 +1,14 @@
 import 'package:beecount_business_ui/share_posters.dart';
+import 'package:beecount_ui/paper.dart' show BeePaper;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../l10n/app_localizations.dart';
 import '../../../../services/export/share_poster_types.dart';
-import '../../../../services/data/category_service.dart';
 import '../../../../utils/category_utils.dart';
 import '../../../../utils/currencies.dart';
+import '../../resources/bindings/category_icon_glyph.dart';
 import '../../branding/bee_artwork.dart';
 
 /// Formatting and original project links live at the App boundary, not in UI.
@@ -61,7 +62,11 @@ List<BeePosterCategory> posterCategories(
                 posterMoney(item.total, l, currency: currency, hidden: hidden),
             percent: '${(item.percentage * 100).toStringAsFixed(1)}%',
             ratio: item.percentage,
-            icon: Icon(CategoryService.getCategoryIcon(item.icon))))
+            // 定制：分类图标统一走 CategoryIconGlyph。旧的
+            // CategoryService.getCategoryIcon 只认 Material 白名单，遇到
+            // `color:<Glyph>` 会兜底成 Icons.category —— 海报里就显示成旧图标。
+            // 尺寸/颜色跟海报正文 ink 对齐，彩色图标用自己的强调色。
+            icon: CategoryIconGlyph(icon: item.icon, size: 25, color: BeePaper.ink)))
         .toList();
 
 String posterUnit(int value, String unit, AppLocalizations l) =>

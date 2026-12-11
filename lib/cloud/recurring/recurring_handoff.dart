@@ -65,6 +65,9 @@ class CloudRuleBook {
   List<RuleJson> options(String key) =>
       (snapshot[key] as List).cast<RuleJson>();
 
+  /// 当前账本一条分类都没有（分类严格归属账本，空就是空）。
+  bool get categoriesEmpty => options('categories').isEmpty;
+
   RuleJson? resource(RuleJson tx, String key, String group) {
     final id = recurringReference(tx, '${key}_id');
     final name = recurringReference(tx, key);

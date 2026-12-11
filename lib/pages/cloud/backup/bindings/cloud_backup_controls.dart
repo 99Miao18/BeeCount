@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -21,7 +23,15 @@ final cloudBackupUserProvider =
   var disposed = false;
   ref.onDispose(() => disposed = true);
   final auth = await ref.watch(authServiceProvider.future);
-  final user = await auth.currentUser;
+  final cached =
+      auth is BeeCountCloudAuthService ? auth.cachedCurrentUser : null;
+  final CloudUser? user;
+  if (cached != null) {
+    user = cached;
+    unawaited(auth.currentUser.then((_) {}, onError: (_) {}));
+  } else {
+    user = await auth.currentUser;
+  }
   if (!disposed) {
     var previous = user;
     final subscription = auth.authStateChanges.listen((next) {
@@ -100,11 +110,13 @@ class _CloudBackupControlsState extends ConsumerState<CloudBackupControls> {
                   title: l.aiOcrNoLedger,
                   icon: const BeeLineIcon('BookOpen', size: 36))
               : ref.watch(activeCloudConfigProvider).when(
+                  skipLoadingOnReload: true,
                   loading: () =>
                       const Center(child: CircularProgressIndicator()),
                   error: (error, _) => _error(
                       error, () => ref.invalidate(activeCloudConfigProvider)),
                   data: (config) => ref.watch(cloudBackupUserProvider).when(
+                      skipLoadingOnReload: true,
                       loading: () =>
                           const Center(child: CircularProgressIndicator()),
                       error: (error, _) => _error(
@@ -246,8 +258,11 @@ class _CloudBackupControlsState extends ConsumerState<CloudBackupControls> {
                                         ? l.mineUploadSynced
                                         : null,
                     onTap: () => _download(sync, ledgerId)),
+                // 账号行（登录 / 点击退出登录）对所有「需要登录的后端」都显示。
+                // 原先只给 supabase，导致自建 BeeCount Cloud 用户看不到退出入口。
                 if (!isLocalMode &&
-                    config.type == CloudBackendType.supabase) ...[
+                    (config.type == CloudBackendType.supabase ||
+                        config.type == CloudBackendType.beecountCloud)) ...[
                   const SizedBox(height: 12),
                   BeeCloudBackupAction(
                       title: user == null

@@ -37,6 +37,18 @@ class Ledgers extends Table {
   // 1=自然月。随 sync 跨设备(payload key `monthStartDay`,server 列
   // ledgers.month_start_day)。见 .docs/period-start-date/design.md。
   IntColumn get monthStartDay => integer().withDefault(const Constant(1))();
+
+  /// 定制 v41:本账本的历史交易是否已从云端「正式快照」补齐过。
+  ///
+  /// 普通 pull 用**每设备一个全局游标**,加入共享账本的时间晚于游标时,该账本
+  /// 的历史 change 永远落在游标之下 —— 增量永远返回「无新变更」,历史永远
+  /// 拉不到。补历史只有 `hydrateLedgerFromServer()` 这一条路,原本只在该账本
+  /// 「首次被 insert」时触发一次;首次失败(例如旧版本 apply 抛错)之后每次
+  /// 启动都是 inserted=0,就再也没有补的机会,界面却一直显示「已自动同步」。
+  ///
+  /// 这个标记让「补历史」变成可重试:成功才写时间,失败保持 null,下次启动
+  /// 再试。只对共享账本生效(见 `hydrateUnhydratedSharedLedgers`)。
+  DateTimeColumn get historyHydratedAt => dateTime().nullable()();
 }
 
 class Accounts extends Table {
@@ -106,6 +118,9 @@ class Categories extends Table {
   TextColumn get customIconPath => text().nullable()(); // 自定义图标本地路径
   TextColumn get communityIconId => text().nullable()(); // 社区图标ID（预留）
   TextColumn get syncId => text().nullable()(); // 跨设备同步唯一标识 (UUID)
+  // 定制：分类严格归属账本。v38 迁移后老数据的 NULL 已归到默认账本；
+  // 仅虚拟转账分类等极少数内部行仍保持 NULL，不出现在账本分类列表中。
+  IntColumn get ledgerId => integer().nullable()();
 }
 
 class Transactions extends Table {
@@ -155,6 +170,23 @@ class Transactions extends Table {
   RealColumn get nativeAmount => real().nullable()();
 }
 
+/// 「最近删除」：用户删除交易时的快照，保留 30 天，可恢复。
+///
+/// 只存在于本地（不参与云同步）——云端删除是立即物理删除，恢复相当于把这笔
+/// 重新记一遍（恢复时生成新的 syncId，不会和云端的删除标记打架）。
+/// 名称类字段（分类/账户/标签）随快照一起存，删除后即使分类改名或删掉，
+/// 回收站里也能显示当时的样子。
+class TrashTransactions extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get ledgerId => integer()();
+  TextColumn get ledgerName => text().withDefault(const Constant(''))();
+  TextColumn get syncId => text().nullable()();
+
+  /// 快照 JSON（金额、类型、时间、备注、分类/账户/标签 id 与名称、币种等）。
+  TextColumn get payload => text()();
+  DateTimeColumn get deletedAt => dateTime().withDefault(currentDateAndTime)();
+}
+
 class RecurringTransactions extends Table {
   /// A persisted handoff freezes this local template before the first network request.
   TextColumn get cloudHandoffKey => text().nullable()();
@@ -199,7 +231,7 @@ class RecurringTransactions extends Table {
 // AI 对话表
 class Conversations extends Table {
   IntColumn get id => integer().autoIncrement()();
-  @Deprecated('对话已改为全局，不再与账本关联')
+  /// Older global conversations are adopted on first access.
   IntColumn get ledgerId => integer().nullable()();
   TextColumn get title => text().withDefault(const Constant('AI对话'))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
@@ -288,7 +320,13 @@ class LocalChanges extends Table {
   TextColumn get entitySyncId => text()(); // 实体的 syncId (UUID)
   IntColumn get ledgerId => integer()(); // 关联账本ID
   TextColumn get action => text()(); // create/update/delete
-  TextColumn get payloadJson => text().nullable()(); // 变更后的完整 JSON
+  TextColumn get payloadJson => text().nullable()(); // 本地保存时记录的字段补丁
+  TextColumn get operationId => text().nullable()();
+  IntColumn get writeMicros => integer().nullable()();
+  TextColumn get wireJson => text().nullable()(); // 已发送内容，重试和冲突核对共用
+  TextColumn get deferredJson => text().nullable()(); // 待传期间收到的最新远端事件
+  IntColumn get confirmedChangeId => integer().nullable()();
+  TextColumn get receiptScope => text().nullable()();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get pushedAt => dateTime().nullable()(); // 非null表示已推送
 }
@@ -494,6 +532,7 @@ class SharedLedgerTags extends Table {
   Accounts,
   Categories,
   Transactions,
+  TrashTransactions,
   RecurringTransactions,
   Conversations,
   Messages,
@@ -526,7 +565,10 @@ class BeeDatabase extends _$BeeDatabase {
   BeeDatabase.forTesting(QueryExecutor executor) : super(executor);
 
   @override
-  int get schemaVersion => 36; // 自动接管时保留需要人工核对的原因
+  // 版本对照（定制版）：v37 分类归属账本、v38 分类归并、v39 本地回收站，
+  // 上游 v37（#660 local_changes 补丁字段）并入本文件的 v40，见 CUSTOM_MERGES.md。
+  // v41：共享账本历史补全标记 history_hydrated_at（见 Ledgers 注释）。
+  int get schemaVersion => 41;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -1291,6 +1333,57 @@ class BeeDatabase extends _$BeeDatabase {
             await _addColumnIfMissing('recurring_transactions', 'cloud_handoff_issue',
                 'ALTER TABLE recurring_transactions ADD COLUMN cloud_handoff_issue TEXT;');
           }
+          if (from < 37) {
+            // v37: 新增账本归属列。当时先留 NULL 保证升级不破坏老数据。
+            await _addColumnIfMissing('categories', 'ledger_id',
+                'ALTER TABLE categories ADD COLUMN ledger_id INTEGER;');
+          }
+          if (from < 38) {
+            // v38: 取消"通用分类"——所有 ledger_id 为 NULL 的老分类归到
+            // 最早创建的那个账本(id 最小，通常是升级前的默认账本)。
+            // 这样每个分类都严格属于一个账本，删一个账本的分类不再影响其他账本。
+            // 库中没有任何账本时(极端空库)跳过。
+            final defaultLedger = await customSelect(
+                    'SELECT id FROM ledgers ORDER BY id ASC LIMIT 1')
+                .get();
+            if (defaultLedger.isNotEmpty) {
+              final defaultId = defaultLedger.first.read<int>('id');
+              // 虚拟转账分类（kind=transfer）仅供图标使用，保持 NULL。
+              await customStatement(
+                  'UPDATE categories SET ledger_id = ? '
+                  'WHERE ledger_id IS NULL AND kind <> ?',
+                  [defaultId, 'transfer']);
+            }
+          }
+          if (from < 39) {
+            // v39: 本地「最近删除」（回收站）。纯本地表，不参与同步。
+            await migrator.createTable(trashTransactions);
+          }
+          if (from < 40) {
+            // v40: 并入上游 #660 的字段级变更补丁列。上游把它放在自己的
+            // v37，而定制版的 v37~v39 已被占用，所以整体后移到 v40；
+            // 幂等补列保证从任意旧版本（含 39）升上来都齐。
+            for (final column in const {
+              'operation_id': 'TEXT',
+              'write_micros': 'INTEGER',
+              'wire_json': 'TEXT',
+              'deferred_json': 'TEXT',
+              'confirmed_change_id': 'INTEGER',
+              'receipt_scope': 'TEXT',
+            }.entries) {
+              await _addColumnIfMissing('local_changes', column.key,
+                  'ALTER TABLE local_changes ADD COLUMN ${column.key} ${column.value}');
+            }
+          }
+          if (from < 41) {
+            // v41: 共享账本「历史已补全」标记。老库统一留 NULL,升级后由
+            // hydrateUnhydratedSharedLedgers 自动补一次历史(正式快照 apply 是
+            // 按 syncId upsert 的,幂等,重跑不会产生副本)。
+            await _addColumnIfMissing(
+                'ledgers',
+                'history_hydrated_at',
+                'ALTER TABLE ledgers ADD COLUMN history_hydrated_at INTEGER');
+          }
         },
         onCreate: (m) async {
           await m.createAll();
@@ -1307,6 +1400,8 @@ class BeeDatabase extends _$BeeDatabase {
   /// without changing their rows, constraints or schema version.
   Future<void> _ensureQueryIndexes() async {
     for (final ddl in const [
+      'CREATE INDEX IF NOT EXISTS idx_local_changes_entity '
+          'ON local_changes(entity_type, entity_sync_id, id)',
       'CREATE INDEX IF NOT EXISTS idx_transaction_tags_transaction '
           'ON transaction_tags(transaction_id)',
       'CREATE INDEX IF NOT EXISTS idx_transaction_tags_tag '
@@ -1326,6 +1421,30 @@ class BeeDatabase extends _$BeeDatabase {
           'ON budgets(ledger_id, type)',
       'CREATE INDEX IF NOT EXISTS idx_transactions_ledger_happened_at '
           'ON transactions(ledger_id, happened_at DESC)',
+      'CREATE INDEX IF NOT EXISTS idx_transactions_category_id '
+          'ON transactions(category_id)',
+      'CREATE INDEX IF NOT EXISTS idx_transactions_account_id '
+          'ON transactions(account_id)',
+      'CREATE INDEX IF NOT EXISTS idx_transactions_to_account_id '
+          'ON transactions(to_account_id)',
+      'CREATE INDEX IF NOT EXISTS idx_transactions_recurring_id '
+          'ON transactions(recurring_id)',
+      'CREATE INDEX IF NOT EXISTS idx_transactions_category_sync_override '
+          'ON transactions(category_sync_id_override)',
+      'CREATE INDEX IF NOT EXISTS idx_categories_parent_id '
+          'ON categories(parent_id)',
+      'CREATE INDEX IF NOT EXISTS idx_local_changes_pending '
+          'ON local_changes(pushed_at, ledger_id)',
+      'CREATE INDEX IF NOT EXISTS idx_attachments_file_name '
+          'ON transaction_attachments(file_name)',
+      'CREATE INDEX IF NOT EXISTS idx_messages_conversation_created_at '
+          'ON messages(conversation_id, created_at)',
+      'CREATE INDEX IF NOT EXISTS idx_conversations_ledger_id '
+          'ON conversations(ledger_id)',
+      'CREATE INDEX IF NOT EXISTS idx_recurring_transactions_ledger_id '
+          'ON recurring_transactions(ledger_id)',
+      'CREATE INDEX IF NOT EXISTS idx_tx_tag_overrides_tag_sync_id '
+          'ON transaction_tag_overrides(tag_sync_id)',
     ]) {
       await customStatement(ddl);
     }

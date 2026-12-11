@@ -88,10 +88,18 @@ class _HomeJournalFrameState extends ConsumerState<HomeJournalFrame> {
                         label: l10n.calendarTitle,
                         icon: const BeeLineIcon('CalendarDays', size: 17),
                         onPressed: widget.onCalendar),
-                    BeeIconButton(
-                        label: l10n.searchFilterTitle,
-                        icon: const BeeLineIcon('SlidersHorizontal', size: 17),
-                        onPressed: widget.onFilter),
+                    // 原来是纯图标（SlidersHorizontal），没人知道那是筛选；
+                    // 改成带文字的按钮，就在「全部交易」标题行右侧。
+                    TextButton.icon(
+                        onPressed: widget.onFilter,
+                        style: TextButton.styleFrom(
+                            minimumSize: const Size(36, 44),
+                            padding: EdgeInsets.zero),
+                        icon: const BeeLineIcon('SlidersHorizontal', size: 15),
+                        label: Text(l10n.searchFilterTitle,
+                            style: TextStyle(
+                                fontSize: 11,
+                                color: Theme.of(context).hintColor))),
                     TextButton(
                         onPressed: widget.onBatch,
                         style: TextButton.styleFrom(

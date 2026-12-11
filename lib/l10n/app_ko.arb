@@ -219,7 +219,9 @@
   "categoryGenerateDefaultSuccess": "기본 카테고리 {count}개를 생성했습니다",
   "@categoryGenerateDefaultSuccess": {
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "categoryGenerateDefaultNoChanges": "기본 카테고리가 이미 있습니다",
@@ -2178,5 +2180,55 @@
   "v4RecurringAutomatic": "자동 기록",
   "v4RecurringNextCaption": "다음 기록 · {when}",
   "v4RecurringUsageSummary": "앱을 열거나 돌아오면 예정된 거래가 자동으로 기록됩니다. 규칙을 눌러 일정을 수정하세요.",
-  "v4RecurringPreviewTitle": "예정된 기록 날짜"
+  "v4RecurringPreviewTitle": "예정된 기록 날짜",
+  "projectTitle": "Projects",
+  "projectSubtitle": "Group spending by project",
+  "projectEmptyTitle": "No projects yet",
+  "projectEmptySubtitle": "Group the bills of a trip or a job into one project",
+  "projectCreateTitle": "New project",
+  "projectEditTitle": "Edit project",
+  "projectNameLabel": "Project name",
+  "projectNameHint": "e.g. Yunnan trip",
+  "projectNameRequired": "Enter a project name",
+  "projectCreateSuccess": "Project created",
+  "projectUpdateSuccess": "Project updated",
+  "projectDeleteConfirmTitle": "Delete project",
+  "projectDeleteConfirmMessage": "Delete project \"{name}\"? Its transactions are kept and only lose the project link.",
+  "projectForeignNotice": "Includes bills in other currencies; totals are summed in their original currency",
+  "projectPickTitle": "프로젝트 선택",
+  "projectClearSelection": "프로젝트 없음",
+  "projectSectionActive": "진행 중",
+  "projectSectionEnded": "종료됨",
+  "projectDays": "{days}일",
+  "projectAll": "전체 프로젝트",
+  "projectEndedHint": "마지막 거래가 30일을 넘으면 자동으로 이곳으로 이동합니다",
+  "projectScopeHint": "프로젝트는 가계부별로 분리됩니다. 다른 가계부로 전환하면 해당 가계부의 프로젝트만 표시됩니다",
+  "@projectDays": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "categoryCopyFromLedger": "다른 장부에서 복사",
+  "categoryCopyFromLedgerTitle": "분류를 복사할 장부 선택",
+  "categoryCopyFromLedgerNote": "해당 장부의 대분류·소분류만 복사하며 거래와 예산은 복사하지 않습니다.",
+  "categoryCopyFromLedgerCount": "분류 {count}개",
+  "categoryCopyFromLedgerDone": "분류 {count}개를 복사했습니다",
+  "categoryCopyFromLedgerNoSource": "다른 장부에 분류가 없습니다. 먼저 다른 장부에서 만들어 주세요.",
+  "cloudBeeCountCloudAltUrlLabel": "대체 주소",
+  "cloudBeeCountCloudAltUrlHint": "한 줄에 하나씩, 예: https://pgy.example.com",
+  "cloudBeeCountCloudAltUrlHelper": "주소를 누르면 위 입력란에 채워지고, 저장해야 실제로 전환됩니다. 개수 제한은 없습니다.",
+  "cloudBeeCountCloudUnreachableTitle": "주소에 연결할 수 없음",
+  "cloudBeeCountCloudUnreachableMessage": "지금은 이 주소에 연결할 수 없습니다. 그래도 저장하고 전환하며, 언제든 클라우드 설정에서 되돌릴 수 있습니다.",
+  "cloudBeeCountCloudSwitching": "서버 전환 중…",
+  "cloudBeeCountCloudSwitched": "{url}(으)로 전환했습니다",
+  "cloudBeeCountCloudBusyMessage": "동기화가 아직 진행 중입니다. 그래도 전환할까요?",
+  "categoryIconAlignAction": "수입·지출 아이콘 맞추기",
+  "categoryIconAlignHint": "같은 이름이 지출과 수입에 각각 저장되어 아이콘이 달라질 수 있습니다. 기준이 될 쪽을 고르면 반대쪽이 복사합니다.",
+  "categoryIconAlignUseExpense": "지출 기준",
+  "categoryIconAlignUseIncome": "수입 기준",
+  "categoryIconAlignApply": "맞추기",
+  "categoryIconAlignEmpty": "양쪽 아이콘이 이미 같습니다",
+  "categoryIconAlignDone": "아이콘 {count}쌍 정렬 완료"
 }

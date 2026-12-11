@@ -1,15 +1,21 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../ai/core/bill_info.dart';
 import '../../ai/core/prompt_builder.dart';
 import '../../ai/providers/ai_provider_config.dart';
 import '../../utils/app_localizations_resolver.dart';
+import '../../utils/image_billing_result_sheet.dart';
+import '../../main.dart' show globalNavigatorKey;
 import '../../ai/providers/ai_provider_manager.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers.dart';
 import '../../providers/ai_chat_providers.dart';
+import '../ai/billing_image_service.dart';
 import '../ai/bookkeeping_result.dart';
 import '../attachment_service.dart';
 import '../billing/post_processor.dart';
@@ -23,6 +29,17 @@ class AutoBillingService {
   static const _ledgerIdKey = 'current_ledger_id';
   static const _processedScreenshotsKey = 'processed_screenshots';
 
+  /// 后台记账成功后暂存结果的 prefs 键：JSON 化的 BookkeepingResult + ledgerId。
+  ///
+  /// 后台（锁屏/别的应用）里不能弹结果卡，只能发通知；用户点通知回到 App
+  /// 时由 [_consumePendingResult] 取出并弹卡。存 JSON 而不是只存交易 ID：
+  /// BillInfo 是 AI 当时提取的原件（分类名/账户名/金额），重查 DB 再反推
+  /// 会有语义损失，且 toJson/fromJson 是无损往返。
+  static const _pendingResultKey = 'auto_billing_pending_result';
+
+  /// 通知 payload 里标识「这是图片记账结果通知」的魔法串。
+  static const _resultPayload = 'image_billing_result';
+
   final ProviderContainer _container;
   final FlutterLocalNotificationsPlugin _notificationsPlugin =
       FlutterLocalNotificationsPlugin();
@@ -35,6 +52,108 @@ class AutoBillingService {
   AutoBillingService(this._container) {
     _initNotifications();
     _loadProcessedScreenshots();
+  }
+
+  /// 序列化结果到 prefs（后台记账成功时调用）。
+  Future<void> _savePendingResult(BookkeepingResult result, int ledgerId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final encoded = jsonEncode({
+        'ledgerId': ledgerId,
+        'failedCount': result.failedCount,
+        'transactionIds': result.transactionIds,
+        'bills': [for (final b in result.savedBills) b.toJson()],
+      });
+      await prefs.setString(_pendingResultKey, encoded);
+    } catch (e) {
+      logger.warning('AutoBilling', '暂存后台记账结果失败(仅影响点通知弹卡): $e');
+    }
+  }
+
+  /// 读取暂存结果（**不删除**）。
+  ///
+  /// 弹卡成功后才由 [_clearPendingResult] 清掉：冷启动等 Navigator 期间如果
+  /// 就绪超时，数据还在，下次开 App 或再点通知仍能弹（旧实现先删再等，
+  /// 一旦超时就永久丢失，表现为"点了通知什么都没发生"）。
+  Future<({BookkeepingResult result, int ledgerId})?>
+      _peekPendingResult() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_pendingResultKey);
+      if (raw == null) return null;
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final result = BookkeepingResult(
+        savedBills: [
+          for (final b in (map['bills'] as List? ?? const []))
+            BillInfo.fromJson(b as Map<String, dynamic>),
+        ],
+        transactionIds: [
+          for (final id in (map['transactionIds'] as List? ?? const []))
+            (id as num).toInt(),
+        ],
+        failedCount: (map['failedCount'] as num?)?.toInt() ?? 0,
+      );
+      final ledgerId = (map['ledgerId'] as num?)?.toInt();
+      if (ledgerId == null ||
+          result.transactionIds.isEmpty ||
+          result.savedBills.length != result.transactionIds.length) {
+        // 数据坏了就清掉，不留垃圾。
+        await prefs.remove(_pendingResultKey);
+        return null;
+      }
+      return (result: result, ledgerId: ledgerId);
+    } catch (e) {
+      logger.warning('AutoBilling', '读取暂存记账结果失败: $e');
+      return null;
+    }
+  }
+
+  Future<void> _clearPendingResult() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_pendingResultKey);
+    } catch (_) {}
+  }
+
+  /// 通知点击处理中的全局互斥。
+  ///
+  /// AutoBillingService 在截图监听/图片分享/AppLink 三处各建一个实例，它们
+  /// 都会注册通知回调、也都会读启动详情 —— 不加锁的话冷启动会连着弹 3 张
+  /// 结果卡（现场日志：通知启动详情打了 3 行）。
+  static bool _tapHandling = false;
+
+  /// 用户点了记账结果通知（前台/后台切回/冷启动）：等 Navigator 就绪后弹结果卡。
+  ///
+  /// 冷启动时 splash + 数据库初始化常超过几秒，这里最多等 15 秒
+  /// （25 × 600ms）；等不到就**保留**暂存，下次再弹。
+  Future<void> _handleResultNotificationTap() async {
+    if (_tapHandling) return;
+    _tapHandling = true;
+    try {
+      final pending = await _peekPendingResult();
+      if (pending == null) {
+        logger.info('AutoBilling', '点通知：无暂存结果（可能已弹过或已被清理）');
+        return;
+      }
+      BuildContext? ctx;
+      for (var i = 0; i < 25; i++) {
+        ctx = globalNavigatorKey.currentContext;
+        if (ctx != null && ctx.mounted) break;
+        await Future.delayed(const Duration(milliseconds: 600));
+      }
+      if (ctx == null || !ctx.mounted) {
+        logger.warning('AutoBilling', '点通知弹卡失败: 导航 15s 内未就绪（暂存保留）');
+        return;
+      }
+      logger.info('AutoBilling', '点通知弹结果卡',
+          '成功=${pending.result.savedCount} ledger=${pending.ledgerId}');
+      await showImageBillingResultSheet(ctx,
+          result: pending.result, ledgerId: pending.ledgerId);
+      // 弹卡流程走完（用户关掉）再清，保证异常中断时数据还在。
+      await _clearPendingResult();
+    } finally {
+      _tapHandling = false;
+    }
   }
 
   /// 解析当前账本 ID(Provider → SharedPreferences → 数据库默认)。
@@ -67,7 +186,30 @@ class AutoBillingService {
 
     // 同 _showNotification:通知子系统任何异常都不允许影响记账主流程
     try {
-      await _notificationsPlugin.initialize(initSettings);
+      await _notificationsPlugin.initialize(
+        initSettings,
+        // 用户点通知（App 在后台被点击唤醒）时触发：结果通知带了
+        // [_resultPayload] payload，命中就弹结果卡。
+        onDidReceiveNotificationResponse: (resp) {
+          logger.info('AutoBilling', '收到通知点击', 'payload=${resp.payload}');
+          if (resp.payload == _resultPayload) {
+            unawaited(_handleResultNotificationTap());
+          }
+        },
+      );
+      // 冷启动：用户从通知点进来时 App 进程是新起的，上面的回调不会触发，
+      // 启动详情里带着那条通知的 payload —— 同样命中就弹卡（弹卡函数内部
+      // 会等 Navigator 就绪）。
+      final launch =
+          await _notificationsPlugin.getNotificationAppLaunchDetails();
+      final payload = launch?.notificationResponse?.payload;
+      logger.info('AutoBilling', '通知启动详情',
+          'launched=${launch?.didNotificationLaunchApp} payload=$payload');
+      if (launch?.didNotificationLaunchApp == true &&
+          payload == _resultPayload) {
+        // 不等 Navigator：_handleResultNotificationTap 内部会轮询等就绪。
+        unawaited(_handleResultNotificationTap());
+      }
     } catch (e) {
       logger.warning('AutoBilling', '通知初始化失败(仅影响进度通知,不影响记账): $e');
     }
@@ -250,43 +392,85 @@ class AutoBillingService {
       final aiStartTime = DateTime.now().millisecondsSinceEpoch;
       logger.info('AutoBilling', '开始 AI 视觉识别 + 落库');
 
+      // 识别前压图：与「相册/相机」手动入口对齐（那里走 BillingImageService）。
+      //
+      // 小图直接跳过：压图要走 FlutterImageCompress（platform channel），后台被
+      // 系统限速/冻结时这一步会挂住，反而把整条识别拖慢（现场：后台识别很久
+      // 不出结果，切到前台点一下"测试"立刻出来）。截图常见 300-500KB，直接发
+      // 原图即可；超大图才压。压图失败/超时一律退回原图，绝不阻断记账。
+      const skipCompressBelow = 700 * 1024;
+      const compressTimeout = Duration(seconds: 3);
+      BillingImageFiles? prepared;
+      int originalBytes = 0;
+      try {
+        originalBytes = await file.length();
+      } catch (_) {}
+      if (recognitionImagePath == null && originalBytes > skipCompressBelow) {
+        final compressStart = DateTime.now().millisecondsSinceEpoch;
+        try {
+          prepared = await BillingImageService()
+              .prepare(file, keepOriginal: true)
+              .timeout(compressTimeout);
+          logger.info(
+              'AutoBilling',
+              '识别图已压缩',
+              '原=${originalBytes}B 压缩后=${await prepared.recognition.length()}B '
+                  '耗时=${DateTime.now().millisecondsSinceEpoch - compressStart}ms');
+        } catch (e) {
+          logger.warning(
+              'AutoBilling',
+              '识别图压缩失败/超时，改用原图',
+              '耗时=${DateTime.now().millisecondsSinceEpoch - compressStart}ms, err=$e');
+          prepared = null;
+        }
+      } else if (recognitionImagePath == null) {
+        logger.info('AutoBilling', '识别图较小，跳过压图', '大小=${originalBytes}B');
+      }
+
       final autoAddAttachment =
           _container.read(smartBillingAutoAttachmentProvider);
-      final result = await _container.read(aiBookkeeperProvider).fromImage(
-        image: recognitionImagePath == null ? file : File(recognitionImagePath),
-        ledgerId: ledgerId,
-        billGuard: PromptBuilder.billGuardForImage,
-        billingTypes: const [
-          TagSeedService.billingTypeImage,
-          TagSeedService.billingTypeAi,
-        ],
-        l10n: resolveAppLocalizations(null),
-        // 多笔截图(罕见,但 AI 可能识别出一张账单页里的多笔)时,每笔都挂
-        // 同一张原图,与相册路径行为对齐。
-        //
-        // 走 urgent 模式:跳过 FlutterImageCompress(platform channel,后台冻
-        // 结时会卡)和 _getImageInfo,用 sync File.copy 几十 ms 内完成。
-        // 这样 attachment 在 perform() return 前就写完,不依赖用户开 app。
-        onSaved: autoAddAttachment
-            ? (txId, _) async {
-                try {
-                  final attachmentService =
-                      _container.read(attachmentServiceProvider);
-                  await attachmentService.saveAttachment(
-                    transactionId: txId,
-                    sourceFile: file,
-                    index: 0,
-                    urgent: true,
-                  );
-                  _container
-                      .read(attachmentListRefreshProvider.notifier)
-                      .state++;
-                } catch (e, st) {
-                  logger.error('AutoBilling', '保存截图附件失败', e, st);
+      BookkeepingResult result;
+      try {
+        result = await _container.read(aiBookkeeperProvider).fromImage(
+          image: prepared?.recognition ??
+              (recognitionImagePath == null ? file : File(recognitionImagePath)),
+          ledgerId: ledgerId,
+          billGuard: PromptBuilder.billGuardForImage,
+          billingTypes: const [
+            TagSeedService.billingTypeImage,
+            TagSeedService.billingTypeAi,
+          ],
+          l10n: resolveAppLocalizations(null),
+          // 多笔截图(罕见,但 AI 可能识别出一张账单页里的多笔)时,每笔都挂
+          // 同一张原图,与相册路径行为对齐。
+          //
+          // 走 urgent 模式:跳过 FlutterImageCompress(platform channel,后台冻
+          // 结时会卡)和 _getImageInfo,用 sync File.copy 几十 ms 内完成。
+          // 这样 attachment 在 perform() return 前就写完,不依赖用户开 app。
+          onSaved: autoAddAttachment
+              ? (txId, _) async {
+                  try {
+                    final attachmentService =
+                        _container.read(attachmentServiceProvider);
+                    await attachmentService.saveAttachment(
+                      transactionId: txId,
+                      sourceFile: file,
+                      index: 0,
+                      urgent: true,
+                    );
+                    _container
+                        .read(attachmentListRefreshProvider.notifier)
+                        .state++;
+                  } catch (e, st) {
+                    logger.error('AutoBilling', '保存截图附件失败', e, st);
+                  }
                 }
-              }
-            : null,
-      );
+              : null,
+        );
+      } finally {
+        // 压缩用的临时目录用完即删（附件存的是原图 file，不受影响）。
+        await prepared?.dispose();
+      }
 
       final aiElapsed = DateTime.now().millisecondsSinceEpoch - aiStartTime;
       logger.info('AutoBilling', 'AI 识别 + 落库完成',
@@ -318,18 +502,38 @@ class AutoBillingService {
       _container.read(statsRefreshProvider.notifier).state++;
       await PostProcessor.runC(_container, ledgerId: ledgerId, tags: true);
 
+      // 结果卡：手动相册/相机入口早就有，自动截图这条链路以前只发通知，
+      // 用户回到 App 根本看不出刚才记了哪几笔。只在 App 前台时直接弹 ——
+      // 后台（锁屏/别的应用）里突然跳一个弹层会打断人，那种场景只发通知，
+      // 用户点通知回 App 时由通知回调弹卡。
+      final isForeground =
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
       if (showNotification) {
-        final l10n =
-            resolveAppLocalizations(null);
+        final l10n = resolveAppLocalizations(null);
+        // 后台成功（不论单笔多笔）：先暂存结果再发通知，通知带 payload。
+        // 单笔以前不带 payload，导致"点通知只打开 App、看不到结果"（现场
+        // 4.34：成功=1 笔，点通知无反应）—— 单笔同样需要能核对/撤销。
+        // 前台已在下面直接弹卡，不暂存，避免以后点旧通知重复弹。
+        if (!isForeground) {
+          await _savePendingResult(result, ledgerId);
+        }
         await _showFinalNotification(
           progressId: notificationId,
           finalId: resultNotificationId,
           title: _successTitle(result, l10n),
           body: _successBody(result, l10n),
+          payload: isForeground ? null : _resultPayload,
         );
       }
       logger.info('AutoBilling', '自动记账成功',
-          'ids=${result.transactionIds}, 总金额=${result.totalAbsAmount}');
+          'ids=${result.transactionIds}, 总金额=${result.totalAbsAmount}, 前台=$isForeground');
+      if (result.savedCount > 1 && isForeground) {
+        final ctx = globalNavigatorKey.currentContext;
+        if (ctx != null) {
+          unawaited(showImageBillingResultSheet(ctx,
+              result: result, ledgerId: ledgerId));
+        }
+      }
       return result.firstTransactionId;
     } catch (e, stackTrace) {
       print('❌ 处理截图失败: $e');
@@ -495,6 +699,7 @@ class AutoBillingService {
     required int id,
     required String title,
     required String body,
+    String? payload,
   }) async {
     final l10n = resolveAppLocalizations(null);
     // 显式确保渠道存在并刷新本地化名字/描述(缺失时创建,已存在时刷新,
@@ -529,7 +734,8 @@ class AutoBillingService {
     );
 
     try {
-      await _notificationsPlugin.show(id, title, body, details);
+      await _notificationsPlugin.show(id, title, body, details,
+          payload: payload);
     } catch (e) {
       logger.warning('AutoBilling',
           '通知发送失败(未授权通知时属预期,不中断记账流程): $e');
@@ -552,8 +758,10 @@ class AutoBillingService {
     required int finalId,
     required String title,
     required String body,
+    String? payload,
   }) async {
-    await _showNotification(id: finalId, title: title, body: body);
+    await _showNotification(
+        id: finalId, title: title, body: body, payload: payload);
   }
 
   /// 释放资源(AI 服务无 native handle,不需要 dispose,保留方法以备后续添加)

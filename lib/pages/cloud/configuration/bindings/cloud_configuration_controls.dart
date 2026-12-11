@@ -8,6 +8,8 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_cloud_sync/flutter_cloud_sync.dart' hide SyncStatus;
 import 'package:flutter_cloud_sync_icloud/flutter_cloud_sync_icloud.dart';
+import '../../../../cloud/cloud_version_policy.dart';
+import '../../../../cloud/recurring/cloud_recurring_rules.dart';
 import '../../../../providers/sync_providers.dart';
 import '../../../../providers/database_providers.dart';
 import '../../../../services/system/logger_service.dart';
@@ -127,6 +129,7 @@ class _CloudConfigurationControlsState
               onChanged: (value) => setState(() => _selectedTab = value))),
       Expanded(
         child: activeAsync.when(
+          skipLoadingOnReload: true,
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (e, _) => Center(
               child: Text('${AppLocalizations.of(context).commonError}: $e')),
@@ -169,6 +172,7 @@ class _CloudConfigurationControlsState
 
                   // WebDAV
                   webdavAsync.when(
+                    skipLoadingOnReload: true,
                     loading: () => const SizedBox(
                         height: 100,
                         child: Center(child: CircularProgressIndicator())),
@@ -200,6 +204,7 @@ class _CloudConfigurationControlsState
 
                   // S3
                   s3Async.when(
+                    skipLoadingOnReload: true,
                     loading: () => const SizedBox(
                         height: 100,
                         child: Center(child: CircularProgressIndicator())),
@@ -229,6 +234,7 @@ class _CloudConfigurationControlsState
 
                   // Supabase
                   supabaseAsync.when(
+                    skipLoadingOnReload: true,
                     loading: () => const SizedBox(
                         height: 100,
                         child: Center(child: CircularProgressIndicator())),
@@ -263,6 +269,7 @@ class _CloudConfigurationControlsState
                 padding: const EdgeInsets.all(16),
                 children: [
                   beecountCloudAsync.when(
+                    skipLoadingOnReload: true,
                     loading: () => const SizedBox(
                         height: 100,
                         child: Center(child: CircularProgressIndicator())),
@@ -1216,6 +1223,7 @@ class _CloudConfigurationControlsState
         initialApiPrefix: existing?.beecountCloudApiPrefix ?? '/api/v1',
         initialEmail: existing?.beecountCloudEmail ?? '',
         initialPassword: existing?.beecountCloudPassword ?? '',
+        initialAltUrls: existing?.beecountCloudAltUrls ?? const [],
       ),
     );
 
@@ -1225,6 +1233,8 @@ class _CloudConfigurationControlsState
       final apiPrefix = result['apiPrefix'] as String;
       final email = result['email'] as String;
       final password = result['password'] as String;
+      // 备用地址：换行 / 逗号 / 分号分隔都接受，去重、去尾斜杠、剔除与主地址相同的。
+      final altUrls = _parseAltUrls(result['altUrls'] as String?, url);
 
       if (url.isEmpty) {
         if (mounted) {
@@ -1242,6 +1252,7 @@ class _CloudConfigurationControlsState
         beecountCloudApiPrefix: apiPrefix.isEmpty ? '/api/v1' : apiPrefix,
         beecountCloudEmail: email.isNotEmpty ? email : null,
         beecountCloudPassword: password.isNotEmpty ? password : null,
+        beecountCloudAltUrls: altUrls,
       );
 
       if (!cfg.valid) {
@@ -1253,11 +1264,48 @@ class _CloudConfigurationControlsState
         return;
       }
 
+      final l = AppLocalizations.of(context);
+      final oldUrl = (existing?.beecountCloudBaseUrl ?? '').trim();
+      final switching = oldUrl.isNotEmpty &&
+          _normalizeUrlForCompare(oldUrl) != _normalizeUrlForCompare(url);
       try {
+        if (switching) {
+          // 切地址 = 整条运行时重建。先等当前同步批次**自然结束**，不打断。
+          final runtime = ref.read(activeCloudRuntimeProvider).valueOrNull;
+          final idle = await (runtime?.waitSyncIdle() ?? Future.value(true));
+          if (!idle &&
+              mounted &&
+              !await showBeeConfirm(context,
+                  title: l.cloudBeeCountCloudSwitching,
+                  message: l.cloudBeeCountCloudBusyMessage,
+                  confirmLabel: l.commonConfirm,
+                  cancelLabel: l.commonCancel)) {
+            return;
+          }
+          // 探测只用于提示：蒲公英没连上时地址本身仍然要存下来。
+          final reachable = await _probeBeeCountCloud(
+              url, apiPrefix.isEmpty ? '/api/v1' : apiPrefix);
+          if (!reachable && mounted) {
+            await AppDialog.info(context,
+                title: l.cloudBeeCountCloudUnreachableTitle,
+                message: l.cloudBeeCountCloudUnreachableMessage);
+          }
+        }
         await ref.read(activeCloudRuntimeProvider.notifier).saveOnly(cfg);
         if (mounted) {
-          showBeeToast(context, AppLocalizations.of(context).cloudConfigSaved,
+          showBeeToast(
+              context,
+              switching
+                  ? l.cloudBeeCountCloudSwitched(url)
+                  : l.cloudConfigSaved,
               tone: BeeTone.success);
+        }
+        if (switching) {
+          // 换服务器后所有按地址缓存的东西都要重取（周期规则快照、同步状态）。
+          ref.invalidate(cloudRecurringModeProvider);
+          ref.invalidate(cloudRuleBookProvider);
+          ref.read(syncStatusRefreshProvider.notifier).state++;
+          ref.read(ledgerListRefreshProvider.notifier).state++;
         }
 
         // 如果提供了邮箱和密码，尝试登录（恢复旧行为）
@@ -1315,6 +1363,49 @@ class _CloudConfigurationControlsState
               message: e.toString());
         }
       }
+    }
+  }
+
+  /// 备用地址文本 → 列表。支持换行 / 逗号 / 分号 / 中文逗号分隔。
+  List<String> _parseAltUrls(String? raw, String mainUrl) {
+    if (raw == null || raw.trim().isEmpty) return const [];
+    final main = _normalizeUrlForCompare(mainUrl);
+    final seen = <String>{};
+    final out = <String>[];
+    for (final part in raw.split(RegExp(r'[\n,;，；]'))) {
+      final url = _stripTrailingSlash(part.trim());
+      if (url.isEmpty) continue;
+      final key = _normalizeUrlForCompare(url);
+      if (key == main) continue;
+      if (seen.add(key)) out.add(url);
+    }
+    return out;
+  }
+
+  static String _stripTrailingSlash(String url) {
+    var value = url.trim();
+    while (value.endsWith('/')) {
+      value = value.substring(0, value.length - 1);
+    }
+    return value;
+  }
+
+  static String _normalizeUrlForCompare(String url) =>
+      _stripTrailingSlash(url).toLowerCase();
+
+  /// `GET {base}{prefix}/version`，1.5 秒超时。401/403 也算「可达」——
+  /// 说明端口和路由通着，只是没登录。
+  Future<bool> _probeBeeCountCloud(String baseUrl, String apiPrefix) async {
+    final base = _stripTrailingSlash(baseUrl);
+    final prefix = apiPrefix.startsWith('/') ? apiPrefix : '/$apiPrefix';
+    final uri = Uri.tryParse('$base$prefix/version');
+    if (uri == null) return false;
+    try {
+      final res =
+          await http.get(uri).timeout(const Duration(milliseconds: 1500));
+      return res.statusCode < 500;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -1553,6 +1644,7 @@ class _CloudConfigurationControlsState
     try {
       bool connectionSuccess = false;
       String? errorDetail;
+      CloudVersionCompatibility? cloudVersionCompat;
 
       try {
         switch (config.type) {
@@ -1658,6 +1750,21 @@ class _CloudConfigurationControlsState
                 throw Exception(
                     l10n.cloudErrorServerStatus('${response.statusCode}'));
               }
+              try {
+                final decoded = jsonDecode(response.body);
+                if (decoded is Map<String, dynamic>) {
+                  final serverInfo =
+                      BeeCountCloudServerVersion.fromJson(decoded);
+                  final appVer =
+                      await ref.read(currentAppVersionProvider.future);
+                  cloudVersionCompat = evaluateCloudVersionCompatibility(
+                    appVersion: appVer,
+                    server: serverInfo,
+                  );
+                }
+              } catch (_) {
+                // Keep connection success even if legacy server returns plain text.
+              }
               connectionSuccess = true;
             } catch (e) {
               String errorMsg = e.toString();
@@ -1744,9 +1851,49 @@ class _CloudConfigurationControlsState
       // 只在手动测试时显示对话框
       if (mounted && showDialog) {
         if (connectionSuccess) {
-          await AppDialog.info(context,
+          if (config.type == CloudBackendType.beecountCloud) {
+            ref.read(cloudVersionRuntimeBlockProvider.notifier).state = null;
+            ref.invalidate(beecountCloudServerInfoProvider);
+            ref.invalidate(cloudVersionCompatibilityProvider);
+          }
+          final compat = cloudVersionCompat;
+          if (compat != null && compat.isBlocking) {
+            final serverVer = compat.serverVersion ?? '';
+            final target = compat.targetVersion ?? '';
+            await AppDialog.error(
+              context,
+              title: compat.upgradeTargetIsCloud
+                  ? l10n.cloudVersionRequireCloudTitle
+                  : l10n.cloudVersionRequireAppTitle,
+              message: compat.upgradeTargetIsCloud
+                  ? l10n.cloudTestVersionRequireCloud(serverVer, target)
+                  : l10n.cloudTestVersionRequireApp(serverVer, target),
+            );
+          } else if (compat != null && compat.needsNotice) {
+            final serverVer = compat.serverVersion ?? '';
+            final target = compat.targetVersion ?? '';
+            await AppDialog.info(
+              context,
               title: l10n.cloudTestSuccessTitle,
-              message: l10n.cloudTestSuccessMessage);
+              message: compat.upgradeTargetIsCloud
+                  ? l10n.cloudTestVersionRecommendCloud(serverVer, target)
+                  : l10n.cloudTestVersionRecommendApp(serverVer, target),
+            );
+          } else if (compat != null &&
+              compat.isMatched &&
+              (compat.serverVersion?.isNotEmpty ?? false)) {
+            await AppDialog.info(
+              context,
+              title: l10n.cloudTestSuccessTitle,
+              message: l10n.cloudTestSuccessVersionMatched(
+                compat.serverVersion!,
+              ),
+            );
+          } else {
+            await AppDialog.info(context,
+                title: l10n.cloudTestSuccessTitle,
+                message: l10n.cloudTestSuccessMessage);
+          }
         } else {
           await AppDialog.error(context,
               title: l10n.cloudTestFailedTitle,
@@ -1775,12 +1922,14 @@ class _BeeCountCloudConfigDialog extends StatefulWidget {
   final String initialApiPrefix;
   final String initialEmail;
   final String initialPassword;
+  final List<String> initialAltUrls;
 
   const _BeeCountCloudConfigDialog({
     required this.initialUrl,
     required this.initialApiPrefix,
     this.initialEmail = '',
     this.initialPassword = '',
+    this.initialAltUrls = const [],
   });
 
   @override
@@ -1792,26 +1941,74 @@ class _BeeCountCloudConfigDialogState
     extends State<_BeeCountCloudConfigDialog> {
   late final TextEditingController urlController;
   late final TextEditingController apiPrefixController;
+  late final TextEditingController altUrlsController;
   late final TextEditingController emailController;
   late final TextEditingController passwordController;
   bool obscurePassword = true;
+
+  /// 主地址 + 备用地址的快捷 chip。只在内容变化时 setState，避免每次输入
+  /// 都重建整张对话框。
+  List<String> _addresses = const [];
 
   @override
   void initState() {
     super.initState();
     urlController = TextEditingController(text: widget.initialUrl);
     apiPrefixController = TextEditingController(text: widget.initialApiPrefix);
+    altUrlsController =
+        TextEditingController(text: widget.initialAltUrls.join('\n'));
     emailController = TextEditingController(text: widget.initialEmail);
     passwordController = TextEditingController(text: widget.initialPassword);
+    urlController.addListener(_refreshAddresses);
+    altUrlsController.addListener(_refreshAddresses);
+    _addresses = _collectAddresses();
+  }
+
+  List<String> _collectAddresses() {
+    final out = <String>[];
+    final seen = <String>{};
+    void add(String raw) {
+      var value = raw.trim();
+      while (value.endsWith('/')) {
+        value = value.substring(0, value.length - 1);
+      }
+      if (value.isEmpty) return;
+      if (seen.add(value.toLowerCase())) out.add(value);
+    }
+
+    add(urlController.text);
+    for (final part in altUrlsController.text.split(RegExp(r'[\n,;，；]'))) {
+      add(part);
+    }
+    return out;
+  }
+
+  void _refreshAddresses() {
+    final next = _collectAddresses();
+    if (next.length == _addresses.length &&
+        next.indexed.every((e) => e.$2 == _addresses[e.$1])) {
+      return;
+    }
+    setState(() => _addresses = next);
   }
 
   @override
   void dispose() {
     urlController.dispose();
     apiPrefixController.dispose();
+    altUrlsController.dispose();
     emailController.dispose();
     passwordController.dispose();
     super.dispose();
+  }
+
+  /// chip 上只显示 host(+path)，太长的地址截断，方便一眼区分内网 / 外网。
+  String _shortAddress(String address) {
+    final uri = Uri.tryParse(address);
+    final text = uri == null || uri.host.isEmpty
+        ? address
+        : (uri.hasPort ? '${uri.host}:${uri.port}' : uri.host);
+    return text.length <= 28 ? text : '${text.substring(0, 27)}…';
   }
 
   @override
@@ -1823,12 +2020,33 @@ class _BeeCountCloudConfigDialogState
         saveLabel: l.commonSave,
         onCancel: () => Navigator.of(context).pop(null),
         fields: [
+          // 有多个入口时给一排 chip，点一下即填入主地址框；点保存才真正切换。
+          if (_addresses.length > 1)
+            Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final address in _addresses)
+                    ActionChip(
+                      label: Text(_shortAddress(address)),
+                      onPressed: () => urlController.text = address,
+                    )
+                ]),
           BeeField(
               key: const ValueKey('cc91-beecount-url'),
               label: l.cloudBeeCountCloudUrlLabel,
               hint: l.cloudBeeCountCloudUrlHint,
               controller: urlController,
               keyboardType: TextInputType.url),
+          BeeField(
+              key: const ValueKey('cc91-beecount-alt-urls'),
+              label: l.cloudBeeCountCloudAltUrlLabel,
+              hint: l.cloudBeeCountCloudAltUrlHint,
+              helper: l.cloudBeeCountCloudAltUrlHelper,
+              controller: altUrlsController,
+              keyboardType: TextInputType.multiline,
+              minLines: 2,
+              maxLines: 6),
           BeeField(
               key: const ValueKey('cc91-beecount-email'),
               label: l.cloudBeeCountCloudEmailLabel,
@@ -1852,6 +2070,7 @@ class _BeeCountCloudConfigDialogState
           Navigator.of(context).pop({
             'url': urlController.text.trim(),
             'apiPrefix': apiPrefixController.text.trim(),
+            'altUrls': altUrlsController.text,
             'email': emailController.text.trim(),
             'password': passwordController.text.trim(),
           });
