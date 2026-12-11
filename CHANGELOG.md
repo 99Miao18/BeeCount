@@ -23,6 +23,14 @@
 
 ### 云同步页两处改进
 
+> **交付实况（后补注）**：本节两个改动中，
+> ①「错误文案」在 **4.49.0 才真正生效**——4.48 只改了页面渲染，引擎在
+> `sync_engine_status.dart` 的 catch 里已经把异常 `toString()` 成字符串，
+> 渲染层认不出类型，仍原样输出 `CloudNetworkException: ...`；
+> ②「退出登录」加错了页面——改的是 supabase/webdav 用的通用页
+> `cloud_backup_controls.dart`，而自建云走的是 `BeeCountCloudSyncPage`，
+> 该页账号区仍是只读展示、**看不到退出入口**（后续方案见交付文档待办 P0）。
+
 - **错误文案不再暴露内部类名**：原先把 `e.toString()` 直接塞进状态卡，用户会看到
   `检测失败：CloudNetworkException: 无法连接服务器`。改为保存异常对象、渲染时统一
   过 `cloudErrorText()`（网络超时/不可达/登录失效各有人话），失败 toast 同口径。
