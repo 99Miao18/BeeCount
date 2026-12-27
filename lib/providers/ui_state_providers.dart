@@ -27,7 +27,12 @@ import 'home_startup_preview_provider.dart';
 export '../models/home_transaction_preview.dart' show TransactionDisplayItem;
 
 // 底部导航索引（0: 明细, 1: 图表, 2: 账本, 3: 我的, 4: 记账）
-final bottomTabIndexProvider = StateProvider<int>((ref) => 0);
+//
+// 定制：冷启动默认落在「记账」tab（kRecordingTabIndex）。之前在 BeeApp
+// initState/postFrame 里延迟切过去，首帧会先闪一下明细页；而在 initState 里
+// 直接改 provider 会被 Riverpod 禁止（"Tried to modify a provider while the
+// widget tree was building"）。所以把默认值本身设成记账页。
+final bottomTabIndexProvider = StateProvider<int>((ref) => kRecordingTabIndex);
 
 /// 「记账」tab 的索引（定制版把它放在底部居中按钮，即第 5 个页面）。
 ///

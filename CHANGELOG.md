@@ -6,6 +6,18 @@
 
 ---
 
+## 4.52.0 (2026-12-27)
+
+### 修复 4.51 冷启动红屏（改 provider 时机不对）
+
+- 4.51 在 `BeeApp.initState` 里直接改 `bottomTabIndexProvider`，被 Riverpod 禁止：
+  `Tried to modify a provider while the widget tree was building`（大红屏）。
+- 改为把 `bottomTabIndexProvider` 的**默认值本身设成 `kRecordingTabIndex`**，
+  不做任何运行期写入：首帧即记账页，无闪烁、无违规。
+- 同时删掉原来的 `_maybeOpenStartupRecording` / 800ms 定时器与相关字段。
+
+---
+
 ## 4.51.0 (2026-12-27)
 
 ### 冷启动直接进入记账页 + 应用更名为「咪咪记账」

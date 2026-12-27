@@ -64,9 +64,6 @@ class _BeeAppState extends ConsumerState<BeeApp>
   // 双击返回退出：记录最后一次返回键按下时间
   DateTime? _lastBackPressTime;
 
-  // 定制：冷启动直接进入记账页（只执行一次，深链/应用锁优先）
-  bool _startupEditorOpened = false;
-
   // AppLink 监听订阅
   ProviderSubscription<AppLinkAction?>? _appLinkSubscription;
 
@@ -115,29 +112,11 @@ class _BeeAppState extends ConsumerState<BeeApp>
 
     // 后台刷新账本同步状态
     _refreshLedgersStatusInBackground();
-    // 定制：首帧之前就切到「记账」tab。原来放在 postFrame + 800ms 定时器里，
-    // 用户会先看到一帧明细页再闪到记账页（"先到明细再跳记账"的根因）。
-    _maybeOpenStartupRecording();
     // 延迟监听 AppLink，确保 context 可用
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _setupAppLinkListener();
       _setupQuickActions();
     });
-  }
-
-  /// 定制：冷启动直接落在「记账」tab。
-  ///
-  /// 在 initState 里同步执行（早于首帧 build），所以第一帧画出来就是记账页，
-  /// 不会先闪一下明细页。深链/应用锁仍优先：
-  /// - 应用锁：MainApp 在锁屏时不会挂 BeeApp；即便挂了，解锁后落回默认 tab。
-  /// - 深链：main 里冷启动 URL 先由 appLinks 解析后写入 pendingAppLinkAction，
-  ///   这里若已有待处理动作就不抢焦点，交给排空逻辑打开目标页。
-  void _maybeOpenStartupRecording() {
-    if (_startupEditorOpened) return;
-    _startupEditorOpened = true;
-    if (ref.read(isAppLockedProvider)) return;
-    if (ref.read(pendingAppLinkActionProvider) != null) return;
-    ref.read(bottomTabIndexProvider.notifier).state = 4;
   }
 
   /// 设置快捷操作
