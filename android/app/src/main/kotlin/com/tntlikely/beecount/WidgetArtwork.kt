@@ -1,22 +1,24 @@
 package com.tntlikely.beecount
 
+import android.annotation.SuppressLint
 import android.app.LocaleManager
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.LocaleList
+import android.view.View
 import android.widget.RemoteViews
+import androidx.annotation.RequiresApi
 import org.json.JSONException
 import org.json.JSONObject
-import java.io.File
-import java.io.IOException
 import java.util.Locale
+import kotlin.math.floor
+import kotlin.math.sqrt
 
 /** The image paths in a manifest all belong to the same ledger snapshot. */
 internal data class WidgetArtwork(val light: String?, val dark: String?, val fallback: String?) {
@@ -70,57 +72,109 @@ private fun Context.widgetLocales(): List<Locale> {
     return locales(LocaleList.getDefault())
 }
 
-private fun readArtworkBitmap(path: String?): Bitmap? {
-    if (path.isNullOrEmpty()) return null
-    val bytes = try {
-        File(path).readBytes()
-    } catch (_: IOException) {
+// HyperOS 4 cannot deserialize Icon.createWithData in either the single-Icon
+// or day/night RemoteViews action. Send decoded bitmaps instead, keeping total
+// ARGB pixel count below Android's 1.5-screen RemoteViews limit.
+internal fun readArtworkBitmap(path: String?, maxPixels: Long): Bitmap? {
+    if (path.isNullOrEmpty() || maxPixels <= 0L) return null
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, options)
+    if (options.outWidth <= 0 || options.outHeight <= 0) return null
+
+    options.inJustDecodeBounds = false
+    options.inSampleSize = 1
+    var width = options.outWidth.toLong()
+    var height = options.outHeight.toLong()
+    val coarseMaxPixels = if (maxPixels > Long.MAX_VALUE / 4L) Long.MAX_VALUE else maxPixels * 4L
+    while (width * height > coarseMaxPixels) {
+        options.inSampleSize *= 2
+        width = (width + 1) / 2
+        height = (height + 1) / 2
+    }
+
+    val decoded = try {
+        BitmapFactory.decodeFile(path, options)
+    } catch (_: OutOfMemoryError) {
+        return null
+    } ?: return null
+
+    val decodedPixels = decoded.width.toLong() * decoded.height.toLong()
+    if (decodedPixels <= maxPixels) return decoded
+
+    val scale = sqrt(maxPixels.toDouble() / decodedPixels.toDouble())
+    var targetWidth = maxOf(1, floor(decoded.width * scale).toInt())
+    var targetHeight = maxOf(1, floor(decoded.height * scale).toInt())
+    if (targetWidth.toLong() * targetHeight.toLong() > maxPixels) {
+        if (targetWidth >= targetHeight) {
+            targetWidth = maxOf(1, (maxPixels / targetHeight.toLong()).toInt())
+        } else {
+            targetHeight = maxOf(1, (maxPixels / targetWidth.toLong()).toInt())
+        }
+    }
+
+    val scaled = try {
+        Bitmap.createScaledBitmap(decoded, targetWidth, targetHeight, true)
+    } catch (_: OutOfMemoryError) {
+        decoded.recycle()
         return null
     }
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    if (scaled !== decoded) {
+        decoded.recycle()
+    }
+    return scaled
 }
 
-/**
- * 注意：这里**不能**用 `setImageViewIcon` / `setIcon(id, "setImageIcon", light, dark)`。
- *
- * 后者生成的是 `NightModeReflectionAction`（parcel tag=30），小米 HyperOS 的
- * launcher（`hyos_spawner` 的 Rust RemoteViews 解析器）不认识这个 tag：
- *
- *     [RV_DESER] NightModeReflectionAction read_from_parcel failed: BAD_VALUE
- *     [RV_DESER] read_actions_from_parcel failed: BAD_VALUE
- *     [RV_DESER] RemoteViews::read_from_parcel FAILED (top-level)
- *
- * 反序列化失败会让**整份 RemoteViews 被丢弃**，卡片停在初始空布局，表现为
- * 「小组件全透明、App 侧无任何异常、updateAppWidget 返回成功」——极难排查。
- * `setImageViewBitmap` 走的是最老的 BitmapReflectionAction，任何 launcher 都支持。
- *
- * 代价：只能按当前深色/浅色模式选一张图，用户切主题后要等下一次 update 才纠正。
- */
 internal fun RemoteViews.setWidgetArtwork(context: Context, data: SharedPreferences, imageKey: String) {
     val artwork = WidgetArtwork.resolve(
         data.getString("$imageKey.appearance.v1", null), data.getString(imageKey, null), context.widgetLocales()
     )
-    val fallback by lazy {
-        readArtworkBitmap(artwork.fallback)
-            ?: BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher)
+    val metrics = context.resources.displayMetrics
+    val screenPixels = metrics.widthPixels.toLong() * metrics.heightPixels
+    val sameAppearance = artwork.light == artwork.dark
+    val maxPixels = if (sameAppearance) {
+        (screenPixels * 6L) / 5L
+    } else {
+        (screenPixels * 13L) / 20L
     }
-    fun bitmap(path: String?) = if (path == artwork.fallback) fallback else readArtworkBitmap(path) ?: fallback
+    val fallback by lazy { readArtworkBitmap(artwork.fallback, maxPixels) }
+    fun bitmap(path: String?) = if (path == artwork.fallback) fallback else readArtworkBitmap(path, maxPixels) ?: fallback
+    fun bind(id: Int, image: Bitmap?) {
+        if (image != null) setImageViewBitmap(id, image)
+        else setImageViewResource(id, R.mipmap.ic_launcher)
+    }
 
     val light = bitmap(artwork.light)
-    val dark = if (artwork.light == artwork.dark) light else bitmap(artwork.dark)
-    val night = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-        Configuration.UI_MODE_NIGHT_YES
-    if (Build.VERSION.SDK_INT >= 31) {
-        // v31 起深色布局复用同一个 ID，直接按当前模式选一张。
-        setImageViewBitmap(R.id.widget_image, if (night) dark else light)
+    val dark = if (sameAppearance) light else bitmap(artwork.dark)
+    if (light === dark) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            bind(R.id.widget_image, light)
+            setViewVisibility(R.id.widget_image, View.VISIBLE)
+            setViewVisibility(R.id.widget_image_dark, View.GONE)
+        } else {
+            // Keep values[-night] XML visibility untouched on API < 31 so a later
+            // reapply() back to system theme cannot inherit stale view visibility.
+            // RemoteViews.BitmapCache deduplicates identical Bitmap instances.
+            bind(R.id.widget_image, light)
+            bind(R.id.widget_image_dark, light)
+        }
     } else {
-        // 更早的版本深色布局把 ImageView 换成另一个 ID，两个都设，inflate 时只会命中其一。
-        setImageViewBitmap(R.id.widget_image, light)
-        setImageViewBitmap(R.id.widget_image_dark, dark)
+        bind(R.id.widget_image, light)
+        bind(R.id.widget_image_dark, dark)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            setDualAppearanceVisibility()
+        }
     }
+}
+
+@RequiresApi(Build.VERSION_CODES.S)
+@SuppressLint("WrongConstant")
+private fun RemoteViews.setDualAppearanceVisibility() {
+    // Android 12+ RemoteViews has no day/night setViewVisibility overload;
+    // setColorInt emits NightModeReflectionAction(INT) so launcher reapply()
+    // switches visibility across light/dark transitions, while API < 31 uses
+    // values[-night] styles on reinflation.
+    setColorInt(R.id.widget_image, "setVisibility", View.VISIBLE, View.GONE)
+    setColorInt(R.id.widget_image_dark, "setVisibility", View.GONE, View.VISIBLE)
 }
 
 /** LOCALE_CHANGED is delivered even when BeeCount has no running activity. */

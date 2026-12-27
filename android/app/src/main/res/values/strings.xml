@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- 通用资源 -->
-    <string name="app_name">咪咪记账</string>
-    <string name="app_name_test">咪咪记账</string>
+    <string name="app_name">99账本</string>
+    <string name="app_name_test">99账本</string>
     <!-- 桌面小组件:选择器里显示的名称(android:label)。每个 receiver 各用一个,
          否则都继承 app_name「蜜蜂记账」、无法区分。 -->
     <string name="widget_name">收支速览·中</string>

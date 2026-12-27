@@ -18,7 +18,7 @@ import '../base_repository.dart';
 import '../account_repository.dart' show AccountBalanceUpdateResult;
 import '../budget_repository.dart';
 import '../transaction_repository.dart'
-    show BatchAttachmentData, TransactionUpdateBySyncIdData;
+    show BatchAttachmentData, TransactionDateRange, TransactionUpdateBySyncIdData;
 import 'local_ledger_repository.dart';
 import 'local_transaction_repository.dart';
 import 'local_category_repository.dart';
@@ -1038,6 +1038,13 @@ class LocalRepository extends BaseRepository {
   }
 
   @override
+  Stream<int> watchTransactionCount({
+    required int ledgerId,
+    TransactionDateRange? range,
+  }) =>
+      _transactionRepo.watchTransactionCount(ledgerId: ledgerId, range: range);
+
+  @override
   Future<
       List<
           ({
@@ -1406,6 +1413,19 @@ class LocalRepository extends BaseRepository {
   // CategoryRepository 接口实现 - 委托给 LocalCategoryRepository
   // ============================================
 
+  Future<void> _recordCategoryChange(int id, String action) async {
+    final tracker = changeTracker;
+    if (tracker == null) return;
+    final syncId = (await _categoryRepo.getCategoryById(id))?.syncId;
+    if (syncId == null) return;
+    await tracker.recordUserGlobalChange(
+      entityType: 'category',
+      entityId: id,
+      entitySyncId: syncId,
+      action: action,
+    );
+  }
+
   @override
   Future<int> createCategory({
     required String name,
@@ -1417,28 +1437,20 @@ class LocalRepository extends BaseRepository {
     String? syncId,
     int? ledgerId,
   }) async {
-    final id = await _categoryRepo.createCategory(
-      name: name,
-      kind: kind,
-      icon: icon,
-      sortOrder: sortOrder,
-      level: level,
-      parentId: parentId,
-      syncId: syncId,
-      ledgerId: ledgerId,
-    );
-    if (changeTracker != null) {
-      final cat = await _categoryRepo.getCategoryById(id);
-      if (cat?.syncId != null) {
-        await changeTracker!.recordUserGlobalChange(
-          entityType: 'category',
-          entityId: id,
-          entitySyncId: cat!.syncId!,
-          action: 'create',
-        );
-      }
-    }
-    return id;
+    return db.transaction(() async {
+      final id = await _categoryRepo.createCategory(
+        name: name,
+        kind: kind,
+        icon: icon,
+        sortOrder: sortOrder,
+        level: level,
+        parentId: parentId,
+        syncId: syncId,
+        ledgerId: ledgerId,
+      );
+      await _recordCategoryChange(id, 'create');
+      return id;
+    });
   }
 
   @override
@@ -1451,44 +1463,29 @@ class LocalRepository extends BaseRepository {
     String? syncId,
     int? ledgerId,
   }) async {
-    final id = await _categoryRepo.createSubCategory(
-      parentId: parentId,
-      name: name,
-      kind: kind,
-      icon: icon,
-      sortOrder: sortOrder,
-      syncId: syncId,
-      ledgerId: ledgerId,
-    );
-    if (changeTracker != null) {
-      final cat = await _categoryRepo.getCategoryById(id);
-      if (cat?.syncId != null) {
-        await changeTracker!.recordUserGlobalChange(
-          entityType: 'category',
-          entityId: id,
-          entitySyncId: cat!.syncId!,
-          action: 'create',
-        );
-      }
-    }
-    return id;
+    return db.transaction(() async {
+      final id = await _categoryRepo.createSubCategory(
+        parentId: parentId,
+        name: name,
+        kind: kind,
+        icon: icon,
+        sortOrder: sortOrder,
+        syncId: syncId,
+        ledgerId: ledgerId,
+      );
+      await _recordCategoryChange(id, 'create');
+      return id;
+    });
   }
 
   @override
   Future<void> updateCategory(int id,
       {String? name, String? icon, int? parentId, int? level}) async {
-    final cat =
-        changeTracker != null ? await _categoryRepo.getCategoryById(id) : null;
-    await _categoryRepo.updateCategory(id,
-        name: name, icon: icon, parentId: parentId, level: level);
-    if (cat?.syncId != null) {
-      await changeTracker!.recordUserGlobalChange(
-        entityType: 'category',
-        entityId: id,
-        entitySyncId: cat!.syncId!,
-        action: 'update',
-      );
-    }
+    await db.transaction(() async {
+      await _categoryRepo.updateCategory(id,
+          name: name, icon: icon, parentId: parentId, level: level);
+      await _recordCategoryChange(id, 'update');
+    });
   }
 
   @override
@@ -1801,42 +1798,25 @@ class LocalRepository extends BaseRepository {
     String? customIconPath,
     String? communityIconId,
   }) async {
-    await _categoryRepo.updateCategoryIcon(
-      id,
-      iconType: iconType,
-      icon: icon,
-      customIconPath: customIconPath,
-      communityIconId: communityIconId,
-    );
-    // 图标改动也需要 push 到服务端 —— 否则 mobile 改了图标 web 永远看不到。
-    // ledgerId=0：分类是 user-scoped，和 name 改动走同一条 push 通道。
-    if (changeTracker != null) {
-      final cat = await _categoryRepo.getCategoryById(id);
-      if (cat?.syncId != null) {
-        await changeTracker!.recordUserGlobalChange(
-          entityType: 'category',
-          entityId: id,
-          entitySyncId: cat!.syncId!,
-          action: 'update',
-        );
-      }
-    }
+    await db.transaction(() async {
+      await _categoryRepo.updateCategoryIcon(
+        id,
+        iconType: iconType,
+        icon: icon,
+        customIconPath: customIconPath,
+        communityIconId: communityIconId,
+      );
+      await _recordCategoryChange(id, 'update');
+    });
   }
 
   @override
   Future<void> clearCategoryCustomIcon(int id, {String? materialIcon}) async {
-    await _categoryRepo.clearCategoryCustomIcon(id, materialIcon: materialIcon);
-    if (changeTracker != null) {
-      final cat = await _categoryRepo.getCategoryById(id);
-      if (cat?.syncId != null) {
-        await changeTracker!.recordUserGlobalChange(
-          entityType: 'category',
-          entityId: id,
-          entitySyncId: cat!.syncId!,
-          action: 'update',
-        );
-      }
-    }
+    await db.transaction(() async {
+      await _categoryRepo.clearCategoryCustomIcon(id,
+          materialIcon: materialIcon);
+      await _recordCategoryChange(id, 'update');
+    });
   }
 
   @override

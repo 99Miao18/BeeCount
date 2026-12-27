@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:dio/dio.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../system/logger_service.dart';
+import 'github_mirror_service.dart';
 import 'update_result.dart';
 
 /// 更新检查管理类
@@ -10,6 +11,35 @@ class UpdateChecker {
   UpdateChecker._();
 
   static final Dio _dio = Dio();
+
+  static const String latestReleaseApiUrl =
+      'https://api.github.com/repos/TNT-Likely/BeeCount/releases/latest';
+
+  /// 经镜像取发布信息的总时限：镜像不通时，不让「检测更新」多等。
+  static const _mirrorTimeout = Duration(seconds: 6);
+
+  /// 经镜像匿名请求最新发布信息。
+  ///
+  /// 镜像是第三方，单独用一个不带 GitHub 账号信息的客户端。请求失败、
+  /// 超时，或拿到的不是 JSON 对象时返回 null，由调用方照常走 GitHub API。
+  static Future<Map?> _fetchReleaseFromMirror(
+      String url, HttpClientAdapter? adapter) async {
+    final client = Dio(BaseOptions(
+      connectTimeout: _mirrorTimeout,
+      receiveTimeout: _mirrorTimeout,
+      sendTimeout: _mirrorTimeout,
+    ));
+    if (adapter != null) client.httpClientAdapter = adapter;
+    try {
+      final response = await client.get<Object?>(url).timeout(_mirrorTimeout);
+      final data = response.data;
+      return response.statusCode == 200 && data is Map ? data : null;
+    } catch (_) {
+      return null;
+    } finally {
+      if (adapter == null) client.close(force: true);
+    }
+  }
 
   /// 清理 release notes，移除 commit hash 和链接
   static String _cleanReleaseNotes(String body) {
@@ -89,6 +119,28 @@ class UpdateChecker {
       final currentVersion = _normalizeVersion(currentInfo.version);
 
       logger.info('UpdateChecker', '当前版本: $currentVersion');
+
+      // 定制（合上游 #765）：选了下载镜像时，发布信息也先经同一个镜像取，
+      // 与 APK 下载走同一条路；镜像拿不到再退回原来的 GitHub API 直连。
+      final mirror = await GitHubMirrorService.getSelectedMirror();
+      if (mirror.urlPrefix.isNotEmpty) {
+        final data = await _fetchReleaseFromMirror(
+          GitHubMirrorService.convertToMirrorUrl(latestReleaseApiUrl, mirror),
+          null,
+        );
+        if (data == null) {
+          logger.info(
+              'UpdateChecker', '镜像 ${mirror.name} 没有返回发布信息，改用 GitHub API');
+        } else {
+          try {
+            final result = _releaseResult(currentVersion, data);
+            logger.info('UpdateChecker', '已通过镜像 ${mirror.name} 取得发布信息');
+            return result;
+          } catch (e) {
+            logger.warning('UpdateChecker', '镜像返回的发布信息无法解析，改用 GitHub API', e);
+          }
+        }
+      }
 
       // 配置Dio超时
       _dio.options.connectTimeout = const Duration(seconds: 30);
@@ -186,6 +238,35 @@ class UpdateChecker {
         message: '__UPDATE_CHECK_EXCEPTION__:$e',
       );
     }
+  }
+
+  /// 把 releases/latest 的响应转成检查结果：有新版本时按设备挑 APK，
+  /// 版本不比当前新则视为已是最新。
+  static UpdateResult _releaseResult(String currentVersion, Map data) {
+    final latestVersion = _normalizeVersion(data['tag_name']);
+
+    logger.info('UpdateChecker', '最新版本: $latestVersion');
+
+    if (_isNewerVersion(latestVersion, currentVersion)) {
+      final assets = data['assets'] as List;
+      final apkUrl = _pickApkUrl(assets, latestVersion);
+      if (apkUrl != null) {
+        return UpdateResult(
+          hasUpdate: true,
+          version: latestVersion,
+          downloadUrl: apkUrl,
+          releaseNotes: _cleanReleaseNotes(data['body'] ?? ''),
+        );
+      }
+      return UpdateResult(
+        hasUpdate: false,
+        message: '__UPDATE_NO_APK_FOUND__',
+      );
+    }
+    return UpdateResult(
+      hasUpdate: false,
+      message: '__UPDATE_ALREADY_LATEST_SIMPLE__',
+    );
   }
 
   /// 从 GitHub Release assets 列表里挑出适配当前设备的 APK。

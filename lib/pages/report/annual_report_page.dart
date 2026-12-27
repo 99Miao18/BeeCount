@@ -19,6 +19,7 @@ import '../../services/export/share_poster_service.dart';
 /// 年度账单数据
 class AnnualReportData {
   final int year;
+  final int? ledgerId;
   final String currencyCode;
   final int totalDays;
   final int totalRecords;
@@ -37,6 +38,7 @@ class AnnualReportData {
 
   const AnnualReportData({
     required this.year,
+    this.ledgerId,
     this.currencyCode = 'CNY',
     required this.totalDays,
     required this.totalRecords,
@@ -56,10 +58,11 @@ class AnnualReportData {
 }
 
 /// 年度账单数据 Provider
-final annualReportDataProvider =
-    FutureProvider.family<AnnualReportData?, int>((ref, year) async {
+final annualReportDataProvider = FutureProvider.autoDispose
+    .family<AnnualReportData?, int>((ref, year) async {
   final ledgerId = ref.watch(currentLedgerIdProvider);
   final repo = ref.watch(repositoryProvider);
+  ref.watch(statsRefreshProvider);
 
   // 获取年度收支总额
   final (income, expense) =
@@ -183,6 +186,7 @@ final annualReportDataProvider =
 
   return AnnualReportData(
     year: year,
+    ledgerId: ledgerId,
     currencyCode: ledger?.currency.toUpperCase() ?? 'CNY',
     totalDays: totalDays,
     totalRecords: transactions.length,
@@ -280,6 +284,7 @@ class _AnnualReportPageState extends ConsumerState<AnnualReportPage> {
               ])),
           Expanded(
               child: dataAsync.when(
+                  skipLoadingOnReload: true,
                   loading: () => Center(
                           child:
                               Column(mainAxisSize: MainAxisSize.min, children: [
@@ -303,6 +308,11 @@ class _AnnualReportPageState extends ConsumerState<AnnualReportPage> {
                                 child: Text(l.helpCenterRetry))
                           ]))),
                   data: (data) {
+                    // 仅在同一账本内复用刷新前的快照。
+                    if (dataAsync.isLoading &&
+                        data?.ledgerId != ref.watch(currentLedgerIdProvider)) {
+                      return Center(child: Text(l.annualReportGenerating));
+                    }
                     if (data == null) {
                       return Center(
                           child: Padding(
@@ -364,9 +374,10 @@ class _AnnualReportPageState extends ConsumerState<AnnualReportPage> {
                               child: BeeButton(
                                   key: const ValueKey('annual-generate-poster'),
                                   label: l.annualReportShareButton,
-                                  onPressed: _generatingPoster
-                                      ? null
-                                      : _generatePoster,
+                                  onPressed:
+                                      _generatingPoster || dataAsync.isLoading
+                                          ? null
+                                          : _generatePoster,
                                   icon: const BeeLineIcon('Share', size: 18))))
                     ]);
                   })),
@@ -376,7 +387,8 @@ class _AnnualReportPageState extends ConsumerState<AnnualReportPage> {
   Future<void> _generatePoster() async {
     if (_generatingPoster) return;
     final dataAsync = ref.read(annualReportDataProvider(_selectedYear));
-    final data = dataAsync.valueOrNull;
+    if (dataAsync.isLoading) return;
+    final data = dataAsync.asData?.value;
     if (data == null) return;
 
     final l10n = AppLocalizations.of(context);

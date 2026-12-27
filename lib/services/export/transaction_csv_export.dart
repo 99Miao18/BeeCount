@@ -2,20 +2,26 @@ import 'package:csv/csv.dart';
 
 import '../../data/db.dart';
 import '../../data/repositories/base_repository.dart';
+import '../../data/repositories/local/local_repository.dart';
+import '../../data/repositories/transaction_repository.dart';
 import '../../l10n/app_localizations.dart';
 import '../../utils/category_utils.dart';
 
-/// The original CSV contract, extracted from ExportPage without storage or UI.
-/// Reads the same current-ledger repository stream and never writes app data.
+/// Builds the current ledger's CSV, with an optional half-open date range.
 Future<String> buildTransactionExportCsv({
   required BaseRepository repo,
   required int ledgerId,
   required AppLocalizations l10n,
+  TransactionDateRange? range,
   void Function(double)? onProgress,
 }) async {
-  // 获取交易和分类数据
-  final transactionsWithCategory =
-      await repo.transactionsWithCategoryAll(ledgerId: ledgerId).first;
+  final transactionsWithCategory = range == null
+      ? await repo.transactionsWithCategoryAll(ledgerId: ledgerId).first
+      : await repo.getTransactionsWithCategoryInRange(
+          ledgerId: ledgerId,
+          start: range.start,
+          end: range.endExclusive,
+        );
   final total = transactionsWithCategory.length;
   final rows = <List<dynamic>>[];
   rows.add(exportCsvHeaders(l10n));
@@ -145,7 +151,7 @@ Future<String> buildTransactionExportCsv({
       timeStr,
       tagsStr,
       attachmentsStr,
-    ]);
+    ].map(_normalizeLineBreaks).toList());
     if (i % 50 == 0) {
       onProgress?.call((i + 1) / (total == 0 ? 1 : total));
     }
@@ -154,6 +160,11 @@ Future<String> buildTransactionExportCsv({
   final csvStr = const ListToCsvConverter(eol: '\n').convert(rows);
   return csvStr;
 }
+
+/// The converter only quotes fields that contain its eol (`\n`), so a bare
+/// `\r` in user text would end the row in Excel, WPS and `CsvParser`.
+Object? _normalizeLineBreaks(Object? cell) =>
+    cell is String ? cell.replaceAll(RegExp(r'\r\n?'), '\n') : cell;
 
 List<String> exportCsvHeaders(AppLocalizations l10n) {
   return [
