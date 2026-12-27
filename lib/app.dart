@@ -115,30 +115,29 @@ class _BeeAppState extends ConsumerState<BeeApp>
 
     // 后台刷新账本同步状态
     _refreshLedgersStatusInBackground();
+    // 定制：首帧之前就切到「记账」tab。原来放在 postFrame + 800ms 定时器里，
+    // 用户会先看到一帧明细页再闪到记账页（"先到明细再跳记账"的根因）。
+    _maybeOpenStartupRecording();
     // 延迟监听 AppLink，确保 context 可用
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _setupAppLinkListener();
       _setupQuickActions();
-      _maybeOpenStartupRecording();
     });
   }
 
-  /// 定制：冷启动后直接进入「记一笔」。
-  /// MainApp 只在 appInitState==ready 且未锁屏时挂载 BeeApp，所以这里不需要
-  /// 再等初始化；但深链/小组件动作由 _executeDrain 同一个函数派发，必须让它
-  /// 优先，故延迟一拍并检查 _lastDrainedDeepLinkTs。
+  /// 定制：冷启动直接落在「记账」tab。
+  ///
+  /// 在 initState 里同步执行（早于首帧 build），所以第一帧画出来就是记账页，
+  /// 不会先闪一下明细页。深链/应用锁仍优先：
+  /// - 应用锁：MainApp 在锁屏时不会挂 BeeApp；即便挂了，解锁后落回默认 tab。
+  /// - 深链：main 里冷启动 URL 先由 appLinks 解析后写入 pendingAppLinkAction，
+  ///   这里若已有待处理动作就不抢焦点，交给排空逻辑打开目标页。
   void _maybeOpenStartupRecording() {
     if (_startupEditorOpened) return;
     _startupEditorOpened = true;
-    Timer(const Duration(milliseconds: 800), () {
-      if (!mounted) return;
-      if (_lastDrainedDeepLinkTs != null) return;
-      if (ref.read(isAppLockedProvider)) return;
-      final nav = Navigator.of(context, rootNavigator: true);
-      if (nav.canPop()) return;
-      // 定制：切到记账 tab，而不是 push 一个没有底部栏的独立页面。
-      ref.read(bottomTabIndexProvider.notifier).state = 4;
-    });
+    if (ref.read(isAppLockedProvider)) return;
+    if (ref.read(pendingAppLinkActionProvider) != null) return;
+    ref.read(bottomTabIndexProvider.notifier).state = 4;
   }
 
   /// 设置快捷操作
