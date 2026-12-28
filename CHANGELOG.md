@@ -6,6 +6,22 @@
 
 ---
 
+## 4.57.0 (2026-12-29)
+
+### 构建切换为 AOT Release 瘦身 + 分类弹层字号回调 1.35 倍
+
+- **瘦身**：定制构建从 debug 改为 `flutter build apk --release --flavor dev`（AOT + R8 + 资源裁剪），
+  预计 APK 从约 82MB 降到 30~40MB。
+  - dev 风味包名保持 `com.tntlikely.beecount.dev.debug`（`.debug` 后缀从 buildType 移到 dev flavor），
+    release 用定制固定签名（`BEECOUNT_RELEASE_CUSTOM_SIGNING=true` → `signingConfigs.custom`），
+    与旧 debug 包同证书同包名，可直接覆盖安装、本地数据不丢。
+  - release 不再带 `-debug` 版本名后缀；日志/调试工具关闭，业务日志与功能不变。
+- **字体**：记账页二级弹层与「更多分类」的字号从原 1.5 倍回调为当前的 0.9 倍（=原字号 1.35 倍）；
+  同组图标按同倍率放大（分类图标底框/箭头/图标间隙与 `RecordingSubcategoryGrid` 图标格同步缩放），
+  主记账网格与其它选择器不受影响。
+
+---
+
 ## 4.56.0 (2026-12-28)
 
 ### 记账页分类弹层字体放大 1.5 倍

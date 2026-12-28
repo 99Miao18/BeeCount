@@ -20,11 +20,13 @@ class RecordingSubcategoryGrid extends StatelessWidget {
   final ValueChanged<String> onSelected;
   final Key? selectedAnchorKey;
 
-  /// 字体倍率（默认 1.0=11/10px）。记账页二级弹层 / 更多分类弹层用 1.5。
+  /// 字体倍率（默认 1.0=11/10px）。记账页二级弹层 / 更多分类弹层用 1.35。
   final double textScale;
   static const spacing = 5.0;
   static const minimumItemHeight = 44.0;
-  static const _labelChrome = 16 + 5 + 12.0;
+
+  /// 图标 + 间距随字号一起缩放，再加左右 padding 12。
+  static double _labelChrome(double textScale) => (16 + 5) * textScale + 12.0;
 
   static int _span(BuildContext context, BeeCategoryChoice item, double cell,
       {double textScale = 1.0}) {
@@ -35,7 +37,7 @@ class RecordingSubcategoryGrid extends StatelessWidget {
         maxLines: 1,
         textScale: textScale)
       ..layout();
-    final span = text.width + _labelChrome > cell ? 2 : 1;
+    final span = text.width + _labelChrome(textScale) > cell ? 2 : 1;
     text.dispose();
     return span;
   }
@@ -60,8 +62,11 @@ class RecordingSubcategoryGrid extends StatelessWidget {
           selected: item.id == selected,
           textScale: textScale)
         ..layout(
-            maxWidth:
-                math.max(0, cell * span + spacing * (span - 1) - _labelChrome));
+            maxWidth: math.max(
+                0,
+                cell * span +
+                    spacing * (span - 1) -
+                    _labelChrome(textScale)));
       runHeight =
           math.max(runHeight, math.max(minimumItemHeight, text.height + 14));
       text.dispose();
@@ -95,7 +100,9 @@ class RecordingSubcategoryGrid extends StatelessWidget {
                                   detail: item.detail,
                                   inlineDetail: item.inlineDetail,
                                   icon: SizedBox(
-                                      width: 16, height: 16, child: item.icon),
+                                      width: 16 * textScale,
+                                      height: 16 * textScale,
+                                      child: item.icon),
                                   selected: item.id == selected,
                                   wrapLabel: true,
                                   textScale: textScale,

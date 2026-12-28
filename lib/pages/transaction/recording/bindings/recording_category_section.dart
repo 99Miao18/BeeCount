@@ -387,7 +387,7 @@ class _RecordingCategorySectionState
                                       .toList(),
                                   selected: widget.selectedId?.toString(),
                                   immediate: true,
-                                  textScale: 1.5,
+                                  textScale: 1.35,
                                   useParentLabelBuilder:
                                       l10n.categoryPickerUseParent,
                                   searchLabel: l10n.searchCategoryHint,
@@ -454,7 +454,7 @@ class _RecordingCategorySectionState
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: RecordingSubcategoryGrid(
-              textScale: 1.5,
+              textScale: 1.35,
               items: [
                 BeeCategoryChoice(
                   id: parent.id.toString(),

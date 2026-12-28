@@ -341,7 +341,7 @@ class RecordingCategoryTile extends StatelessWidget {
       this.textScale = 1.0});
   final bool compact;
 
-  /// 字体倍率（默认 1.0=11/10px）。记账页二级弹层 / 更多分类弹层用 1.5。
+  /// 字体倍率（默认 1.0=11/10px）。记账页二级弹层 / 更多分类弹层用 1.35。
   final double textScale;
   final String label;
   final Widget icon;
@@ -389,8 +389,8 @@ class RecordingCategoryTile extends StatelessWidget {
       ellipsis: '\u2026',
     )..layout(maxWidth: width);
     final height = _verticalPadding(compact) * 2 +
-        _iconExtent +
-        _labelGap +
+        _iconExtent * textScale +
+        _labelGap * textScale +
         painter.height;
     painter.dispose();
     return height > _minimumHeight(compact) ? height : _minimumHeight(compact);
@@ -399,6 +399,8 @@ class RecordingCategoryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final iconExtent = _iconExtent * textScale;
+    final labelGap = _labelGap * textScale;
     return Semantics(
         selected: selected,
         enabled: onTap != null,
@@ -415,15 +417,18 @@ class RecordingCategoryTile extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
-                          width: _iconExtent,
-                          height: _iconExtent,
+                          width: iconExtent,
+                          height: iconExtent,
                           decoration: BoxDecoration(
                               color: selected
                                   ? theme.colorScheme.primary
                                   : BeeCardTheme.of(context).soft,
-                              borderRadius: BorderRadius.circular(12)),
+                              borderRadius:
+                                  BorderRadius.circular(12 * textScale)),
                           child: Stack(children: [
-                            Center(child: icon),
+                            Center(
+                                child: Transform.scale(
+                                    scale: textScale, child: icon)),
                             if (marker != null)
                               Positioned(top: 0, right: 0, child: marker!),
                             if (hasChildren)
@@ -434,13 +439,13 @@ class RecordingCategoryTile extends StatelessWidget {
                                       expanded
                                           ? Icons.keyboard_arrow_up
                                           : Icons.keyboard_arrow_down,
-                                      size: 13,
+                                      size: 13 * textScale,
                                       color: selected
                                           ? theme.colorScheme.onPrimary
                                           : theme
                                               .colorScheme.onSurfaceVariant)),
                           ])),
-                      const SizedBox(height: _labelGap),
+                      SizedBox(height: labelGap),
                       Text(label,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -470,7 +475,7 @@ class RecordingSubcategoryChip extends StatelessWidget {
   final String? inlineDetail;
   final bool wrapLabel;
 
-  /// 字体倍率（默认 1.0=11/10px）。记账页二级弹层 / 更多分类弹层用 1.5。
+  /// 字体倍率（默认 1.0=11/10px）。记账页二级弹层 / 更多分类弹层用 1.35。
   final double textScale;
   final VoidCallback? onTap;
 
@@ -527,7 +532,7 @@ class RecordingSubcategoryChip extends StatelessWidget {
     final detailText = detail;
     final labelRow = Row(mainAxisSize: MainAxisSize.min, children: [
       icon,
-      const SizedBox(width: 5),
+      SizedBox(width: 5 * textScale),
       Flexible(
           child: Text.rich(
               _labelText(context, label, inlineDetail,

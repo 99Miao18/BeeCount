@@ -73,9 +73,9 @@ jobs:
       - name: 重新生成 Drift/JsonSerializable 代码
         run: dart run build_runner build --delete-conflicting-outputs
 
-      - name: 构建可安装的 debug APK（dev 风味，仅 arm64-v8a 单包）
-        # 注意：项目 Gradle 故意过滤掉 prodDebug 变体，不能用 --flavor prod --debug。
-        # dev debug 包名为 com.tntlikely.beecount.dev.debug，可与官方版同时安装。
+      - name: 构建可安装的 release APK（dev 风味，仅 arm64-v8a 单包）
+        # 2026-12-29 起改为 AOT release 瘦身（82MB→约 30~40MB）；dev 风味包名仍是
+        # com.tntlikely.beecount.dev.debug，配合定制签名可覆盖旧 debug 包不丢数据。
         # BEECOUNT_APK_ABI=arm64-v8a 关闭 splits，只产一个包；
         # 覆盖小米 / 红米近年全部 64 位机型，不打包 armeabi-v7a / x86_64 / universal。
         env:
@@ -83,7 +83,8 @@ jobs:
           BEECOUNT_KEYSTORE_PASSWORD: ${{ secrets.BEECOUNT_KEYSTORE_PASSWORD }}
           BEECOUNT_KEY_ALIAS: ${{ secrets.BEECOUNT_KEY_ALIAS }}
           BEECOUNT_KEY_PASSWORD: ${{ secrets.BEECOUNT_KEY_PASSWORD }}
-        run: BEECOUNT_APK_ABI=arm64-v8a flutter build apk --debug --flavor dev
+          BEECOUNT_RELEASE_CUSTOM_SIGNING: "true"
+        run: BEECOUNT_APK_ABI=arm64-v8a flutter build apk --release --flavor dev
 
       # 断言产物签名指纹：与密钥库证书指纹不一致就失败。
       # 指纹不符意味着这个包装不到上一个版本上（安卓会报签名不一致），
@@ -92,7 +93,7 @@ jobs:
         run: |
           set -euo pipefail
           EXPECTED=2e7eedd8565b1b7d0b4f46e9341a70d2f2a069748014b139fcba346062645915
-          APK=build/app/outputs/flutter-apk/app-dev-debug.apk
+          APK=build/app/outputs/flutter-apk/app-dev-release.apk
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)
           if [ -n "$APKSIGNER" ]; then
             ACTUAL=$("$APKSIGNER" verify --print-certs "$APK" \
@@ -114,7 +115,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: beecount-custom-apk
-          path: build/app/outputs/flutter-apk/app-dev-debug.apk
+          path: build/app/outputs/flutter-apk/app-dev-release.apk
           if-no-files-found: error
           # 每个包 70MB 上下，长期堆积会撑爆仓库产物配额（曾累积到 2GB+）。
           # 本地已存备份，这里只留当天，够下载即可。

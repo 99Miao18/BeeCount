@@ -31,7 +31,7 @@ class BeeCategoryPicker extends StatefulWidget {
   final VoidCallback onCancel;
   final bool immediate, expandAllChildren;
 
-  /// 分类名称字体倍率（默认 1.0）。记账页「更多分类」用 1.5。
+  /// 分类名称字体倍率（默认 1.0）。记账页「更多分类」用 1.35。
   final double textScale;
   @override
   State<BeeCategoryPicker> createState() => _BeeCategoryPickerState();

@@ -103,7 +103,10 @@ android {
     productFlavors {
         dev {
             dimension "env"
-            applicationIdSuffix ".dev"
+            // 定制版：包名固定为 com.tntlikely.beecount.dev.debug。
+            // release 版也要覆盖安装旧的 debug 版（本地数据/云端配置不能丢），
+            // 所以 .debug 后缀从 buildType 移到这里，dev 的 debug/release 同包名。
+            applicationIdSuffix ".dev.debug"
             manifestPlaceholders += [appName: "@string/app_name_test"]
         }
         prod {
@@ -218,14 +221,20 @@ android {
             if (customSigningReady) {
                 signingConfig = signingConfigs.custom
             }
-            // Debug 构建追加独立后缀，名称显示为测试版，便于与生产包共存
-            applicationIdSuffix ".debug"
+            // 包名后缀 .debug 已由 dev 风味统一提供（见 productFlavors），
+            // 这里只保留版本名后缀区分调试版。
             versionNameSuffix "-debug"
             manifestPlaceholders += [appName: "@string/app_name_test"]
         }
         release {
-            // Use a stable release keystore so upgrades don't require uninstall
-            signingConfig = signingConfigs.release
+            // 定制发布版：工作流置 BEECOUNT_RELEASE_CUSTOM_SIGNING=true 时用固定
+            // 定制签名（与旧 debug 包同证书，可覆盖安装、不丢数据）；否则走原
+            // 上游 release 签名逻辑（key.properties / CI fallback）。
+            if (customSigningReady && System.getenv('BEECOUNT_RELEASE_CUSTOM_SIGNING') == 'true') {
+                signingConfig = signingConfigs.custom
+            } else {
+                signingConfig = signingConfigs.release
+            }
             // Enables code shrinking, obfuscation, and optimization for release builds.
             minifyEnabled true
             shrinkResources true
