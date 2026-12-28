@@ -17,13 +17,14 @@ class RecordingFrame extends StatelessWidget {
       this.compact = false,
       this.narrow = false,
       this.keyboardVisible = false,
+      this.compactSpacing = false,
       this.transparentDock = false,
       this.fitCategory = false,
       this.transfer = false,
       this.dense = false});
   final Widget amount, category, details, keypad, actions;
   final Widget? authors;
-  final bool compact, narrow, keyboardVisible, transparentDock, fitCategory;
+  final bool compact, narrow, keyboardVisible, compactSpacing, transparentDock, fitCategory;
 
   /// 定制:内嵌记账页需要给分类区腾出第二排,启用后只收紧间距与底部内边距
   /// (合计约 8px),方块与键盘按键本身不缩放。由宿主的 [keypad] 自行配合。
@@ -31,7 +32,9 @@ class RecordingFrame extends StatelessWidget {
   final bool transfer;
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-        final gap = dense
+        // #708 的 compactSpacing（金额卡自适应只省一行辅助行）在我们这里
+        // 与 dense 同口径收紧间距即可，不引入上游那套整体压缩布局。
+        final gap = dense || compactSpacing
             ? 6.0
             : transfer
                 ? 8.0

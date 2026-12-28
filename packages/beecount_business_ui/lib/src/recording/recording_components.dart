@@ -76,42 +76,53 @@ class RecordingConversionSummary extends StatelessWidget {
   final bool isError;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-      onTap: onTap,
-      child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 18),
-          child: Row(children: [
-            Expanded(
-                child: Text(label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 11,
-                        height: 1.2,
-                        color: Theme.of(context).hintColor))),
-            const SizedBox(width: 8),
-            Expanded(
-                flex: 2,
-                child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                  Flexible(
-                      child: Text(value,
-                          key: const ValueKey('recording-conversion-value'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.right,
-                          style: TextStyle(
-                              fontSize: 12,
-                              height: 1.2,
-                              color: isError
-                                  ? Theme.of(context).colorScheme.error
-                                  : null))),
-                  const SizedBox(width: 4),
-                  BeeLineIcon('ChevronRight',
-                      key: const ValueKey('recording-conversion-chevron'),
-                      size: 13,
-                      color: Theme.of(context).hintColor),
-                ])),
-          ])));
+  Widget build(BuildContext context) {
+    final compactValue = label.isEmpty;
+    final valueText = Text(value,
+        key: const ValueKey('recording-conversion-value'),
+        maxLines: 1,
+        overflow: compactValue ? TextOverflow.visible : TextOverflow.ellipsis,
+        textAlign: TextAlign.right,
+        style: TextStyle(
+            fontSize: 12,
+            height: 1.2,
+            color: isError ? Theme.of(context).colorScheme.error : null));
+    final valueRow = Row(
+        mainAxisSize: label.isEmpty ? MainAxisSize.min : MainAxisSize.max,
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Flexible(
+              child: compactValue
+                  ? FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: valueText)
+                  : valueText),
+          const SizedBox(width: 4),
+          BeeLineIcon('ChevronRight',
+              key: const ValueKey('recording-conversion-chevron'),
+              size: 13,
+              color: Theme.of(context).hintColor),
+        ]);
+    return InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 18),
+            child: label.isEmpty
+                ? valueRow
+                : Row(children: [
+                    Expanded(
+                        child: Text(label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 11,
+                                height: 1.2,
+                                color: Theme.of(context).hintColor))),
+                    const SizedBox(width: 8),
+                    Expanded(flex: 2, child: valueRow),
+                  ])));
+  }
 }
 
 class RecordingAmountCard extends StatelessWidget {
@@ -124,7 +135,9 @@ class RecordingAmountCard extends StatelessWidget {
       required this.symbol,
       this.conversion,
       this.trailing,
-      this.compact = false});
+      this.recordedAmountHint,
+      this.compact = false,
+      this.singleAuxiliaryRow = false});
   final Widget currency;
   final Widget ledger;
   final String amount;
@@ -135,7 +148,9 @@ class RecordingAmountCard extends StatelessWidget {
   /// 第一行「币种」右侧的附加操作（定制版用来放日期选择）。
   /// 只有非紧凑布局才有足够宽度，紧凑模式由宿主决定是否传入。
   final Widget? trailing;
+  final String? recordedAmountHint;
   final bool compact;
+  final bool singleAuxiliaryRow;
 
   @override
   Widget build(BuildContext context) {
@@ -157,6 +172,23 @@ class RecordingAmountCard extends StatelessWidget {
                       fontSize: compact ? 28 : 33,
                       fontWeight: FontWeight.w600)),
             ]));
+    final hintText = recordedAmountHint ?? hint;
+    final hintStyle = Theme.of(context)
+        .textTheme
+        .bodySmall
+        ?.copyWith(fontSize: 11, color: Theme.of(context).hintColor);
+    // 常规提示直接缩放一屏完整可见；超长精确展开串（如 1e308）改用横向滚动避免缩到无法辨认。
+    Widget buildHintContent(String text) {
+      final child = Text(text, maxLines: 1, style: hintStyle);
+      return text.length > 40
+          ? SingleChildScrollView(
+              scrollDirection: Axis.horizontal, child: child)
+          : FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: child);
+    }
+
     return BeeSurface(
         padding: EdgeInsets.fromLTRB(compact ? 12 : 16, compact ? 0 : 9,
             compact ? 12 : 16, compact ? 0 : 6),
@@ -189,20 +221,35 @@ class RecordingAmountCard extends StatelessWidget {
                   ])),
               SizedBox(height: 44, child: amountLine),
             ],
-            if (!compact || conversion != null)
+            if (singleAuxiliaryRow &&
+                recordedAmountHint != null &&
+                conversion != null)
               SizedBox(
                 height: compact ? 18 : 30,
-                child: conversion ??
-                    Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(hint,
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(
-                                    fontSize: 11,
-                                    color: Theme.of(context).hintColor))),
-              ),
+                child: Row(children: [
+                  Expanded(
+                      child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: buildHintContent(recordedAmountHint!))),
+                  const SizedBox(width: 8),
+                  Expanded(
+                      child: Align(
+                          alignment: Alignment.centerRight,
+                          child: conversion!)),
+                ]),
+              )
+            else ...[
+              if (recordedAmountHint != null ||
+                  (!compact && conversion == null))
+                SizedBox(
+                  height: compact || conversion != null ? 18 : 30,
+                  child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: buildHintContent(hintText)),
+                ),
+              if (conversion != null)
+                SizedBox(height: compact ? 18 : 30, child: conversion),
+            ],
           ],
         ));
   }

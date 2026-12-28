@@ -3739,6 +3739,7 @@
   "v4RecordingMoreCategories": "更多分類",
   "v4RecordingRetry": "重試",
   "v4RecordingSaveFailed": "儲存失敗，請重試",
+  "v4RecordingActualAmount": "實際入帳：{amount}",
   "v4RecordingSaveNext": "再記一筆",
   "v4RecordingSelectCategory": "請選擇分類",
   "v4RecurringLastGeneratedLabel": "最近產生",
