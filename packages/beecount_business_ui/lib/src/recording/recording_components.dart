@@ -337,8 +337,12 @@ class RecordingCategoryTile extends StatelessWidget {
       this.expanded = false,
       this.hasChildren = false,
       this.marker,
-      this.compact = false});
+      this.compact = false,
+      this.textScale = 1.0});
   final bool compact;
+
+  /// 字体倍率（默认 1.0=11/10px）。记账页二级弹层 / 更多分类弹层用 1.5。
+  final double textScale;
   final String label;
   final Widget icon;
   final VoidCallback? onTap;
@@ -354,10 +358,10 @@ class RecordingCategoryTile extends StatelessWidget {
   static const _labelGap = 4.0;
   static double _minimumHeight(bool compact) => compact ? 61 : 64;
   static double _verticalPadding(bool compact) => compact ? 3 : 6;
-  static TextStyle? _labelStyle(
-          BuildContext context, bool compact, bool selected) =>
+  static TextStyle? _labelStyle(BuildContext context, bool compact,
+          bool selected, [double textScale = 1.0]) =>
       Theme.of(context).textTheme.bodySmall?.copyWith(
-          fontSize: compact ? 10 : 11,
+          fontSize: (compact ? 10 : 11) * textScale,
           fontWeight: selected ? FontWeight.w600 : FontWeight.w400);
 
   static double heightFor(
@@ -366,9 +370,11 @@ class RecordingCategoryTile extends StatelessWidget {
     required double width,
     required bool compact,
     bool selected = false,
+    double textScale = 1.0,
   }) {
     final defaults = DefaultTextStyle.of(context);
-    var style = defaults.style.merge(_labelStyle(context, compact, selected));
+    var style = defaults.style
+        .merge(_labelStyle(context, compact, selected, textScale));
     if (MediaQuery.boldTextOf(context)) {
       style = style.merge(const TextStyle(fontWeight: FontWeight.bold));
     }
@@ -438,7 +444,8 @@ class RecordingCategoryTile extends StatelessWidget {
                       Text(label,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: _labelStyle(context, compact, selected)),
+                          style: _labelStyle(
+                              context, compact, selected, textScale)),
                     ],
                   ))),
         ));
@@ -454,23 +461,28 @@ class RecordingSubcategoryChip extends StatelessWidget {
       required this.onTap,
       this.detail,
       this.inlineDetail,
-      this.wrapLabel = false});
+      this.wrapLabel = false,
+      this.textScale = 1.0});
   final String label;
   final Widget icon;
   final bool selected;
   final String? detail;
   final String? inlineDetail;
   final bool wrapLabel;
+
+  /// 字体倍率（默认 1.0=11/10px）。记账页二级弹层 / 更多分类弹层用 1.5。
+  final double textScale;
   final VoidCallback? onTap;
 
-  static TextStyle? _labelStyle(BuildContext context, bool selected) =>
+  static TextStyle? _labelStyle(BuildContext context, bool selected,
+          [double textScale = 1.0]) =>
       Theme.of(context).textTheme.bodySmall?.copyWith(
-          fontSize: 11,
+          fontSize: 11 * textScale,
           fontWeight: selected ? FontWeight.w600 : FontWeight.w400);
 
   static TextSpan _labelText(
           BuildContext context, String label, String? inlineDetail,
-          {TextStyle? style}) =>
+          {TextStyle? style, double textScale = 1.0}) =>
       TextSpan(
         text: label,
         style: style,
@@ -478,22 +490,28 @@ class RecordingSubcategoryChip extends StatelessWidget {
           if (inlineDetail != null)
             TextSpan(
               text: '\u00a0$inlineDetail',
-              style:
-                  TextStyle(fontSize: 10, color: Theme.of(context).hintColor),
+              style: TextStyle(
+                  fontSize: 10 * textScale,
+                  color: Theme.of(context).hintColor),
             ),
         ],
       );
 
   /// Measures the same caption shown by the chip, including an inline detail.
   static TextPainter labelPainter(BuildContext context, String label,
-      {String? inlineDetail, bool selected = false, int? maxLines}) {
+      {String? inlineDetail,
+      bool selected = false,
+      int? maxLines,
+      double textScale = 1.0}) {
     final defaults = DefaultTextStyle.of(context);
-    var style = defaults.style.merge(_labelStyle(context, selected));
+    var style =
+        defaults.style.merge(_labelStyle(context, selected, textScale));
     if (MediaQuery.boldTextOf(context)) {
       style = style.merge(const TextStyle(fontWeight: FontWeight.bold));
     }
     return TextPainter(
-      text: _labelText(context, label, inlineDetail, style: style),
+      text: _labelText(context, label, inlineDetail,
+          style: style, textScale: textScale),
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
       locale: Localizations.maybeLocaleOf(context),
@@ -511,11 +529,13 @@ class RecordingSubcategoryChip extends StatelessWidget {
       icon,
       const SizedBox(width: 5),
       Flexible(
-          child: Text.rich(_labelText(context, label, inlineDetail),
+          child: Text.rich(
+              _labelText(context, label, inlineDetail,
+                  textScale: textScale),
               maxLines: wrapLabel ? null : 1,
               overflow:
                   wrapLabel ? TextOverflow.visible : TextOverflow.ellipsis,
-              style: _labelStyle(context, selected))),
+              style: _labelStyle(context, selected, textScale))),
     ]);
     final content = detailText == null
         ? labelRow
@@ -529,7 +549,9 @@ class RecordingSubcategoryChip extends StatelessWidget {
               Text(detailText,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                      fontSize: 10, height: 1.2, color: theme.hintColor)),
+                      fontSize: 10 * textScale,
+                      height: 1.2,
+                      color: theme.hintColor)),
             ],
           );
     final radius = BorderRadius.circular(12);

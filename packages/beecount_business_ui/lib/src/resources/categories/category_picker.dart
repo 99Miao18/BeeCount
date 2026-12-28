@@ -20,7 +20,8 @@ class BeeCategoryPicker extends StatefulWidget {
       this.useParentLabelBuilder,
       this.initialParent,
       this.immediate = false,
-      this.expandAllChildren = false});
+      this.expandAllChildren = false,
+      this.textScale = 1.0});
   final List<BeeCategoryChoice> items;
   final String? selected;
   final String? initialParent;
@@ -29,6 +30,9 @@ class BeeCategoryPicker extends StatefulWidget {
   final ValueChanged<String> onConfirm;
   final VoidCallback onCancel;
   final bool immediate, expandAllChildren;
+
+  /// 分类名称字体倍率（默认 1.0）。记账页「更多分类」用 1.5。
+  final double textScale;
   @override
   State<BeeCategoryPicker> createState() => _BeeCategoryPickerState();
 }
@@ -94,6 +98,7 @@ class _BeeCategoryPickerState extends State<BeeCategoryPicker> {
                   selected: selected,
                   hasChildren: item.children.isNotEmpty,
                   expanded: expanded,
+                  textScale: widget.textScale,
                   onTap: navigable ? () => choose(item) : null),
               if (item.detail != null)
                 Padding(
@@ -101,7 +106,8 @@ class _BeeCategoryPickerState extends State<BeeCategoryPicker> {
                     child: Text(item.detail!,
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                            fontSize: 10, color: Theme.of(context).hintColor)))
+                            fontSize: 10 * widget.textScale,
+                            color: Theme.of(context).hintColor)))
             ])));
   }
 
@@ -142,6 +148,7 @@ class _BeeCategoryPickerState extends State<BeeCategoryPicker> {
                 child: RecordingSubcategoryGrid(
                     items: childrenOf(group),
                     selected: draft,
+                    textScale: widget.textScale,
                     onSelected: (id) => choose(
                         group.children.firstWhere((c) => c.id == id),
                         direct: true)))

@@ -13,19 +13,27 @@ class RecordingSubcategoryGrid extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     this.selectedAnchorKey,
+    this.textScale = 1.0,
   });
   final List<BeeCategoryChoice> items;
   final String? selected;
   final ValueChanged<String> onSelected;
   final Key? selectedAnchorKey;
+
+  /// 字体倍率（默认 1.0=11/10px）。记账页二级弹层 / 更多分类弹层用 1.5。
+  final double textScale;
   static const spacing = 5.0;
   static const minimumItemHeight = 44.0;
   static const _labelChrome = 16 + 5 + 12.0;
 
-  static int _span(BuildContext context, BeeCategoryChoice item, double cell) {
+  static int _span(BuildContext context, BeeCategoryChoice item, double cell,
+      {double textScale = 1.0}) {
     // Reserve selected weight so choosing a chip never changes its span.
     final text = RecordingSubcategoryChip.labelPainter(context, item.label,
-        inlineDetail: item.inlineDetail, selected: true, maxLines: 1)
+        inlineDetail: item.inlineDetail,
+        selected: true,
+        maxLines: 1,
+        textScale: textScale)
       ..layout();
     final span = text.width + _labelChrome > cell ? 2 : 1;
     text.dispose();
@@ -34,20 +42,23 @@ class RecordingSubcategoryGrid extends StatelessWidget {
 
   /// Natural height of the recording chips before the parent limits scrolling.
   static double recordingHeightFor(BuildContext context,
-      List<BeeCategoryChoice> items, double width, String? selected) {
+      List<BeeCategoryChoice> items, double width, String? selected,
+      {double textScale = 1.0}) {
     final cell = (width - 3 * spacing) / 4;
     var used = 0;
     var runHeight = 0.0;
     var height = 0.0;
     for (final item in items) {
-      final span = _span(context, item, cell);
+      final span = _span(context, item, cell, textScale: textScale);
       if (used + span > 4) {
         height += runHeight + spacing;
         used = 0;
         runHeight = 0;
       }
       final text = RecordingSubcategoryChip.labelPainter(context, item.label,
-          inlineDetail: item.inlineDetail, selected: item.id == selected)
+          inlineDetail: item.inlineDetail,
+          selected: item.id == selected,
+          textScale: textScale)
         ..layout(
             maxWidth:
                 math.max(0, cell * span + spacing * (span - 1) - _labelChrome));
@@ -66,7 +77,7 @@ class RecordingSubcategoryGrid extends StatelessWidget {
         return Wrap(spacing: spacing, runSpacing: spacing, children: [
           for (final item in items)
             Builder(builder: (context) {
-              final span = _span(context, item, cell);
+              final span = _span(context, item, cell, textScale: textScale);
               return SizedBox(
                   key: item.id == selected ? selectedAnchorKey : null,
                   width: cell * span + spacing * (span - 1),
@@ -87,6 +98,7 @@ class RecordingSubcategoryGrid extends StatelessWidget {
                                       width: 16, height: 16, child: item.icon),
                                   selected: item.id == selected,
                                   wrapLabel: true,
+                                  textScale: textScale,
                                   onTap: item.enabled
                                       ? () => onSelected(item.id)
                                       : null)))));

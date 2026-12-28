@@ -6,6 +6,20 @@
 
 ---
 
+## 4.56.0 (2026-12-28)
+
+### 记账页分类弹层字体放大 1.5 倍
+
+- 点带二级的一级分类弹出的二级弹层（`RecordingSubcategoryGrid`）与「更多分类」
+  选择器（`BeeCategoryPicker`）的分类名称 / 内联说明 / 笔数说明字体放大到 1.5 倍
+  （11px→16.5px、10px→15px）；主记账页分类网格、明细筛选等其它选择器保持原字号。
+- 组件层加可选 `textScale`（默认 1.0）：`RecordingCategoryTile` /
+  `RecordingSubcategoryChip` / `RecordingSubcategoryGrid` / `BeeCategoryPicker`，
+  label 测量（`labelPainter` / `heightFor` / `recordingHeightFor`）与渲染同步缩放，
+  避免放大后换行/宽度判断错位。
+
+---
+
 ## 4.55.0 (2026-12-28)
 
 ### 合并上游 #716：支持一级分类直接记账与统一统计
