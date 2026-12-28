@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../data/category_rollup.dart';
 import '../../l10n/app_localizations.dart';
 import '../../providers.dart';
 import '../../utils/month_range.dart';
@@ -92,7 +93,7 @@ final annualReportDataProvider = FutureProvider.autoDispose
   final totalDays = uniqueDays.length;
 
   // 获取分类统计
-  final categoryTotals = await repo.totalsByCategory(
+  final categoryTotals = await repo.totalsByTopCategory(
     ledgerId: ledgerId,
     type: 'expense',
     start: startDate,

@@ -371,8 +371,7 @@ class _RecordingCategorySectionState
                                     category.name, context),
                                 icon: CategoryIconBadge(
                                     category: category, extent: 24),
-                                enabled:
-                                    !all.any((c) => c.parentId == category.id),
+                                enabled: true,
                                 children: withChildren
                                     ? all
                                         .where((c) => c.parentId == category.id)
@@ -388,6 +387,8 @@ class _RecordingCategorySectionState
                                       .toList(),
                                   selected: widget.selectedId?.toString(),
                                   immediate: true,
+                                  useParentLabelBuilder:
+                                      l10n.categoryPickerUseParent,
                                   searchLabel: l10n.searchCategoryHint,
                                   emptyLabel: l10n.categoryEmpty,
                                   confirmLabel: l10n.commonConfirm,
@@ -422,40 +423,56 @@ class _RecordingCategorySectionState
     }
   }
 
-  /// 需求 2：点有二级的父分类 → 弹出该父分类下的二级列表；
-  /// 点中任一二级立即回传并关闭，不需要再点「确认」。
+  /// 点有二级的父分类 → 弹出该父分类下的二级列表（含「父分类本身」）；
+  /// 点中任一项立即回传并关闭，不需要再点「确认」。
   ///
-  /// 弹层里不列「父分类本身」：有二级的分类必须落到二级，否则同一笔支出
-  /// 会在一级、二级两种口径下混记，年度统计对不上。
+  /// 上游 #716 起一级分类可直接记账：弹层第一格就是父分类本身（标「未细分」），
+  /// 下面才是二级；不再强制必须落到二级。选父分类时写真实父 id，统计仍按
+  /// 一级汇总并在分类详情里可单独看「仅一级直属」。
   Future<void> _openChildren(Category parent, List<Category> children) async {
+    final l10n = AppLocalizations.of(context);
     // 与「更多分类」弹层保持同一高度：二级只有两三项时不再缩成一条矮抽屉。
     final height = MediaQuery.sizeOf(context).height * .65;
     final picked = await showBeeSheet<Category>(
       context,
       title: CategoryUtils.getDisplayName(parent.name, context),
       child: Builder(builder: (sheetContext) {
+        BeeCategoryChoice choice(Category category) => BeeCategoryChoice(
+              id: category.id.toString(),
+              label:
+                  CategoryUtils.getDisplayName(category.name, context),
+              enabled: true,
+              icon: CategoryIconBadge(
+                category: category,
+                extent: 20,
+                color: Theme.of(context).colorScheme.onSurface,
+              ),
+            );
         return SizedBox(
           height: height,
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: RecordingSubcategoryGrid(
-              items: children
-                  .map((category) => BeeCategoryChoice(
-                        id: category.id.toString(),
-                        label: CategoryUtils.getDisplayName(
-                            category.name, context),
-                        enabled: true,
-                        icon: CategoryIconBadge(
-                          category: category,
-                          extent: 20,
-                          color: Theme.of(context).colorScheme.onSurface,
-                        ),
-                      ))
-                  .toList(),
+              items: [
+                BeeCategoryChoice(
+                  id: parent.id.toString(),
+                  label: CategoryUtils.getDisplayName(parent.name, context),
+                  enabled: true,
+                  inlineDetail: l10n.analyticsCategoryUnspecified,
+                  icon: CategoryIconBadge(
+                    category: parent,
+                    extent: 20,
+                    color: Theme.of(context).colorScheme.onSurface,
+                  ),
+                ),
+                ...children.map(choice),
+              ],
               selected: widget.selectedId?.toString(),
               onSelected: (id) {
-                Navigator.of(sheetContext)
-                    .pop(children.firstWhere((c) => c.id.toString() == id));
+                Navigator.of(sheetContext).pop(
+                    parent.id.toString() == id
+                        ? parent
+                        : children.firstWhere((c) => c.id.toString() == id));
               },
             ),
           ),

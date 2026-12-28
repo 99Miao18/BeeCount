@@ -40,10 +40,10 @@ class _AnalyticsRankingState extends ConsumerState<AnalyticsRanking> {
         hide = ref.watch(hideAmountsProvider);
     String amount(double n) =>
         hide ? '****' : formatMoneyCompact(n, signed: false);
-    BeeRankItem item(int? id, String name, Category? category, double total,
+    BeeRankItem item(String id, String name, Category? category, double total,
             [List<BeeRankItem> children = const []]) =>
         BeeRankItem(
-            id: '$id',
+            id: id,
             label: CategoryUtils.getDisplayName(name, context),
             amount: amount(total),
             fraction: widget.data.total == 0 ? 0 : total / widget.data.total,
@@ -56,19 +56,23 @@ class _AnalyticsRankingState extends ConsumerState<AnalyticsRanking> {
                 borderRadius: 11,
                 color: Theme.of(context).colorScheme.onSurface),
             children: children);
-    final list = widget.data.categories
-        .map((e) => item(
-            e.id,
-            e.name,
-            e.category,
-            e.total,
-            e.subCategories
-                .where((s) => s.total > 0)
-                .map((s) => item(s.id, s.name, s.category, s.total))
-                .toList()))
-        .toList();
+    final list = widget.data.categories.map((e) {
+      final children = [
+        for (final child in e.subCategories)
+          if (child.total > 0)
+            item('${child.id}', child.name, child.category, child.total),
+      ];
+      if (e.id != null && e.directTotal > 0 && children.isNotEmpty) {
+        children.add(item('direct:${e.id}', l.analyticsCategoryUnspecified,
+            e.category, e.directTotal));
+      }
+      return item('${e.id}', e.name, e.category, e.total, children);
+    }).toList();
     void detail(String id) {
-      final categoryId = int.tryParse(id);
+      const directPrefix = 'direct:';
+      final directOnly = id.startsWith(directPrefix);
+      final categoryId =
+          int.tryParse(directOnly ? id.substring(directPrefix.length) : id);
       if (categoryId == null) {
         // 「未分类」行:id 为 null,没有分类详情可看,改为列出这段时间内
         // 没有分类的交易,让用户可以批量补分类。
@@ -99,6 +103,7 @@ class _AnalyticsRankingState extends ConsumerState<AnalyticsRanking> {
               builder: (_) => CategoryDetailPage(
                   categoryId: categoryId,
                   categoryName: name,
+                  directOnly: directOnly,
                   startDate: widget.scope == 'all' ? null : widget.data.start,
                   endDate: widget.scope == 'all' ? null : widget.data.end,
                   periodLabel: widget.scope == 'all'

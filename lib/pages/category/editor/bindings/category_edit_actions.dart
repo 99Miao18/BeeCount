@@ -112,17 +112,12 @@ mixin _CategoryEditActions on ConsumerState<CategoryEditPage> {
         final ledgerId = _targetLedgerId;
         all = all.where((c) => c.ledgerId == ledgerId).toList();
       }
-      final parentsWithChildren = <int>{
-        for (final item in categories)
-          if (item.parentId != null) item.parentId!
-      };
       return [
         for (final c in all)
           (
             category: c,
             count: counts[c.id] ?? 0,
-            enabled:
-                parentsWithChildren.contains(c.id) || (counts[c.id] ?? 0) == 0,
+            enabled: true,
           )
       ];
     }();

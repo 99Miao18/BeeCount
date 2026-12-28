@@ -3382,7 +3382,6 @@
   "agentQueryValidationFailed": "查詢參數未能修正，目前無法給出可靠結果。請重試。",
   "agentRecordCreated": "已建立 {count} 筆帳單。",
   "agentRecordIncomplete": "未識別到完整的記帳資訊，請補充金額和用途後重試。",
-  "agentRecordChooseSubcategory": "這次還沒記帳。請在原記帳內容裡加上「{parent}」下的一個子分類，再傳給我。可選分類有 {choices}。",
   "agentRunCancelled": "本次操作已停止。",
   "agentRunFailed": "AI 服務暫時無法使用，請稍後重試。",
   "agentRunStop": "停止",
@@ -4261,5 +4260,16 @@
   "fullDataExportShare": "儲存或分享 ZIP",
   "fullDataExportAgain": "重新產生",
   "fullDataExportError": "產生 ZIP 失敗。請檢查可用儲存空間後重試。",
-  "fullDataExportShareError": "無法開啟系統分享，請重試。"
+  "fullDataExportShareError": "無法開啟系統分享，請重試。",
+  "categoryPickerUseParent": "使用「{name}」",
+  "@categoryPickerUseParent": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "analyticsCategoryUnspecified": "未細分",
+  "categoryDetailBackToFamily": "檢視全部",
+  "categoryDetailDirectOnlyHint": "僅一級直屬交易"
 }

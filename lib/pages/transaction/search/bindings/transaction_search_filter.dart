@@ -28,6 +28,7 @@ class TransactionSearchFilterDialog extends StatefulWidget {
 
 class _FilterState extends State<TransactionSearchFilterDialog> {
   late Category? category = widget.initial.category;
+  late bool directOnly = widget.initial.directOnly;
   late int? account = widget.initial.accountId, tag = widget.initial.tagId;
   late String? kind = widget.initial.kind;
   late DateTime? start = widget.initial.start, end = widget.initial.end;
@@ -81,6 +82,7 @@ class _FilterState extends State<TransactionSearchFilterDialog> {
         context,
         TransactionSearchFilter(
             category: category,
+            directOnly: directOnly,
             accountId: account,
             tagId: tag,
             kind: kind,
@@ -105,6 +107,8 @@ class _FilterState extends State<TransactionSearchFilterDialog> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final categoryName = CategoryUtils.displayName(category?.name, l,
+        kind: category?.kind ?? 'expense');
     return BeeDialog(
         title: Text(l.searchFilterTitle),
         stackActions: true,
@@ -119,8 +123,9 @@ class _FilterState extends State<TransactionSearchFilterDialog> {
                       ? l.commonUncategorized
                       : category == null
                           ? l.v4SearchAll
-                          : CategoryUtils.getDisplayName(category!.name, context,
-                              kind: category!.kind),
+                          : directOnly
+                              ? '$categoryName · ${l.analyticsCategoryUnspecified}'
+                              : categoryName,
                   trailing: category == null && !uncategorized
                       ? const BeeLineIcon('ChevronRight', size: 16)
                       : BeeIconButton(
@@ -128,6 +133,7 @@ class _FilterState extends State<TransactionSearchFilterDialog> {
                           icon: const BeeLineIcon('X', size: 16),
                           onPressed: () => setState(() {
                                 category = null;
+                                directOnly = false;
                                 uncategorized = false;
                               })),
                   onTap: () async {
@@ -141,6 +147,7 @@ class _FilterState extends State<TransactionSearchFilterDialog> {
                     if (picked != null && mounted) {
                       setState(() {
                         category = picked;
+                        directOnly = false;
                         uncategorized = false;
                       });
                     }
@@ -239,6 +246,7 @@ class _FilterState extends State<TransactionSearchFilterDialog> {
                 TextButton(
                     onPressed: () => setState(() {
                           category = null;
+                          directOnly = false;
                           account = null;
                           tag = null;
                           kind = null;

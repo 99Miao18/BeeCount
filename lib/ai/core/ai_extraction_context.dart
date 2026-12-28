@@ -1,5 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../data/category_node.dart';
 import '../../data/db.dart' show Category;
 import '../../data/repositories/base_repository.dart';
 import '../providers/ai_constants.dart';
@@ -16,7 +17,7 @@ typedef AiAccountRef = ({String name, String currency});
 /// object,由应用层显式构造后传入底座。底座只读取字段,**不**反向依赖
 /// Repository / SharedPreferences。
 class AiExtractionContext {
-  /// 用户可用支出分类(已过滤掉有子分类的父分类)。
+  /// 用户可用支出分类（#716 起一级、二级都可选）。
   /// 有父级的写成「父 / 子」,便于模型照抄父级语境。
   final List<String> expenseCategories;
 
@@ -49,33 +50,29 @@ class AiExtractionContext {
   /// 无账本场景的 fallback。prompt 走 hardcoded 默认分类,至少能识别金额。
   static const AiExtractionContext fallback = AiExtractionContext();
 
-  /// 把叶子分类渲染成「父 / 子」路径。
+  /// 把分类渲染成「父 / 子」路径（一级写自身名字）。
   ///
-  /// 定制模板的账本大都是两层(餐饮 → 买菜做饭),而可记账的只有叶子。只给
-  /// AI 一串叶子名(「买菜做饭、外出就餐、公共交通…」)时,模型很容易按常识
-  /// 回一个父级泛称(「餐饮」「交通」),落库时匹配不到就只能记成未分类。
-  /// 带上父级路径后,AI 输出「餐饮 / 买菜做饭」也能被原样解析回叶子。
-  static Future<List<String>> _namesWithParents(
-      BaseRepository repository, List<Category> cats) async {
-    final parents = <int, String>{};
+  /// 定制模板的账本大都是两层(餐饮 → 买菜做饭)。只给 AI 一串叶子名
+  /// (「买菜做饭、外出就餐、公共交通…」)时,模型容易按常识回父级泛称
+  /// (「餐饮」「交通」)。#716 起一级也能直接记账，所以一级本身也进列表，
+  /// 二级写成「餐饮 / 买菜做饭」让模型能精确引用。
+  static List<String> _namesWithParents(List<Category> cats) {
+    final byId = {for (final c in cats) c.id: c};
     final out = <String>[];
     for (final c in cats) {
       final pid = c.parentId;
-      if (pid == null) {
+      if (pid == null || c.level == 1) {
         out.add(c.name);
         continue;
       }
-      var parent = parents[pid];
-      if (parent == null) {
-        parent = (await repository.getCategoryById(pid))?.name ?? '';
-        parents[pid] = parent;
-      }
+      final parent = byId[pid]?.name ?? '';
       out.add(parent.isEmpty ? c.name : '$parent / ${c.name}');
     }
     return out;
   }
 
-  /// 某一侧（expense / income）在当前账本里的**可记账分类有序名单**。
+  /// 某一侧（expense / income）在当前账本里的**可记账分类有序名单**
+  /// （一级 + 二级，二级带「父 / 子」路径）。
   ///
   /// prompt 用它给分类编号，落库时按同一个编号反查 —— 两边必须同源同序，
   /// 否则序号会错位。所以 [forLedger] 也走这里，不允许各写一份。
@@ -84,8 +81,13 @@ class AiExtractionContext {
     required int ledgerId,
     required String type,
   }) async {
-    final cats = await repository.getUsableCategories(type, ledgerId: ledgerId);
-    return _namesWithParents(repository, cats);
+    // 与 BillCreationService 落库共用同一份「账本作用域」分类树：
+    // 一级、二级都列出（#716），共享账本 Editor 走 Owner 镜像。
+    final ledger = await repository.getLedgerById(ledgerId);
+    final cats = (await CategoryHierarchy.forLedger(repository, ledger))
+        .where((c) => c.kind == type)
+        .toList();
+    return _namesWithParents(cats);
   }
 
   /// 根据当前账本查询用户可用分类 + 账户(带币种),再加载用户自定义 prompt

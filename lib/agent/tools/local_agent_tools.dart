@@ -16,8 +16,6 @@ import '../../data/db.dart'
 import '../../data/repositories/base_repository.dart';
 import '../../data/repositories/budget_repository.dart';
 import '../../services/ai/ai_bookkeeper.dart';
-import '../../services/billing/bill_creation_service.dart'
-    show BillCategoryNeedsChoice;
 import '../../services/data/tag_seed_service.dart';
 import '../../utils/month_range.dart';
 import '../memory/agent_memory_repository.dart';
@@ -258,13 +256,11 @@ final class AgentRecordToolResult {
     this.receiptMessageId,
     this.unavailableIds = const [],
     this.failedCount = 0,
-    this.categoryChoice,
   });
 
   final int? receiptMessageId;
   final List<int> unavailableIds;
   final int failedCount;
-  final BillCategoryNeedsChoice? categoryChoice;
   final bool success;
   final List<int> transactionIds;
 
@@ -276,12 +272,6 @@ final class AgentRecordToolResult {
 
   Map<String, Object?> toToolData() => {
         'success': success,
-        if (categoryChoice case final choice?) ...{
-          'error': 'category_choice_required',
-          'retryable': false,
-          'parentCategory': choice.parent,
-          'categoryChoices': choice.choices,
-        },
         if (failedCount > 0) 'failedCount': failedCount,
         if (unavailableIds.isNotEmpty) 'noLongerInLedger': unavailableIds,
         'transactionIds': transactionIds,
@@ -570,7 +560,6 @@ final class BeeCountLocalAgentToolGateway implements LocalAgentToolGateway {
           l10n: l10n,
           // 定制：不把「父分类下有多个子类」抛回对话让用户选。分类匹配会自己
           // 进子树按备注挑，挑不出来就落未分类，用户在明细里一眼看出要手选。
-          requestCategoryChoice: false,
           sourceText: text,
           atomicBill: (save) => _database.transaction(save));
       if (original != null && result.success) {
@@ -772,9 +761,6 @@ final class LocalAgentTools {
 
   AgentRecordToolResult? recordResultFor(AgentToolCall call) =>
       _recordResults[call.id];
-
-  bool get needsCategoryChoice =>
-      _recordResults.values.any((record) => record.categoryChoice != null);
 
   Map<String, AgentTool> build() {
     final tools = <String, AgentTool>{
@@ -1267,17 +1253,12 @@ final class LocalAgentTools {
         entry = bill;
       }
     }
-    late AgentRecordToolResult result;
-    try {
-      result = await gateway.recordTransaction(
-          ledgerId: _ledgerId,
-          text: text,
-          sourceMessageId: sourceMessageId,
-          entry: entry,
-          l10n: l10n);
-    } on BillCategoryNeedsChoice catch (choice) {
-      result = AgentRecordToolResult(success: false, categoryChoice: choice);
-    }
+    final result = await gateway.recordTransaction(
+        ledgerId: _ledgerId,
+        text: text,
+        sourceMessageId: sourceMessageId,
+        entry: entry,
+        l10n: l10n);
     if (result.success) savedRecord = result;
     if (call.id.isNotEmpty) _recordResults[call.id] = result;
     return result.toToolData();

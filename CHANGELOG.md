@@ -6,6 +6,35 @@
 
 ---
 
+## 4.55.0 (2026-12-28)
+
+### 合并上游 #716：支持一级分类直接记账与统一统计
+
+- **记账页一级直接记账（定制交互）**：点带二级的一级格仍弹二级弹层，弹层第一格为
+  「父分类本身（未细分）」，下面才是二级；「更多分类」选择器启用一级可选并显示
+  「使用『XX』」确认按钮。筛选（收支分区网格）本来就能按一级整块过滤。
+- **统计统一按一级汇总 + 下钻**：新增 `category_rollup.dart`（`directTotal` /
+  `subCategories`）；分析页分类排行展开后多一行「未细分」，点击进入
+  `CategoryDetailPage(directOnly: true)`，详情页可切「仅一级直属 / 查看全部」。
+  标签详情、年度账单、海报、小组件、账户分布、分析数据全部改按一级汇总口径。
+- **分类选择器 / 迁移**：支持 `transactionCounts` / `inlineDetail` / `useParentLabelBuilder`；
+  分类迁移按直属笔数展示（名称后内联），选择器不再强制落二级；搜索单类型筛选、
+  周期账单、分类编辑都允许选一级。
+- **AI 记账（保留编号方案）**：分类清单纳入一级（二级仍写「父 / 子」），
+  `category_index` 反查与落库共用 `CategoryHierarchy.forLedger`（定制：严格按
+  `ledgerId` 过滤，共享账本 Editor 走 Owner 镜像）；父级泛称先按备注挑子类，
+  挑不出来直接落父级本身，不再抛 `BillCategoryNeedsChoice` 或落未分类；
+  移除选择子类对话链路与 `agentRecordChooseSubcategory` 文案。
+- **共享账本同步加固**：分类推送/pull 按 level 父子排序；Editor pull 严格走
+  `SharedLedgerCategories` 镜像防同名本地分类劫持；二级 synthetic 分类补齐
+  `parentId`；一级序列化清空旧父引用；周期规则缓存选项带 `parent_id`（我们原有
+  的 `_ledgerScopedCategoryOptions` 已覆盖该语义，未重复引入上游改动）。
+- 适配定制：`CategoryHierarchy.forLedger` 按账本过滤；分析排行保留未分类下钻与
+  彩色图标；账单创建保留账本作用域与 AI 序号匹配，新增共享分类
+  `categorySyncIdOverride` 写入；导出 CSV/统计合并上游共享分类修复。
+
+---
+
 ## 4.54.0 (2026-12-28)
 
 ### 合并上游 #708：修复内置计算器（切换运算符归零 / 退格删运算符）

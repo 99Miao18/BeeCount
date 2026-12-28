@@ -19,6 +19,7 @@ enum SearchAmountBasis { original, ledger }
 class TransactionSearchFilter {
   const TransactionSearchFilter(
       {this.category,
+      this.directOnly = false,
       this.accountId,
       this.tagId,
       this.kind,
@@ -29,6 +30,7 @@ class TransactionSearchFilter {
       this.basis = SearchAmountBasis.original,
       this.uncategorized = false});
   final Category? category;
+  final bool directOnly;
   final int? accountId, tagId;
   final String? kind;
   final double? minimum, maximum;
@@ -222,7 +224,7 @@ class TransactionSearchController extends ChangeNotifier {
             if (f.uncategorized && c != null) return false;
             if (f.category != null &&
                 c?.id != f.category!.id &&
-                c?.parentId != f.category!.id) {
+                (f.directOnly || c?.parentId != f.category!.id)) {
               return false;
             }
             if (f.accountId != null &&

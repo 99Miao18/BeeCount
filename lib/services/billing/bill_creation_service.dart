@@ -23,16 +23,6 @@ import 'category_matcher.dart';
 /// 依赖 Riverpod,后台自动记账也能复用同一条汇率预拉路径(A6)。
 typedef EnsureRate = Future<bool> Function(String currencyCode);
 
-/// The requested parent is known but the text does not identify a writable
-/// child. No transaction has been created for this bill.
-final class BillCategoryNeedsChoice implements Exception {
-  BillCategoryNeedsChoice({required this.parent, required List<String> choices})
-      : choices = List.unmodifiable(choices);
-
-  final String parent;
-  final List<String> choices;
-}
-
 class BillCreationService {
   static const _tag = 'BillCreation';
 
@@ -47,14 +37,11 @@ class BillCreationService {
   /// **保证 amount 非空且 abs > 0、time 非空**,内部无需再做兜底。
   ///
   /// 返回创建的交易 ID,失败(数据库异常)返回 null。
-  /// [sourceText] 可补充当前这一笔的原文线索。交互入口启用
-  /// [requestCategoryChoice] 时，已知父分类的歧义会在写入前抛出
-  /// [BillCategoryNeedsChoice]，让调用方展示候选。
+  /// [sourceText] 可补充当前这一笔的子分类线索。
   Future<int?> createFromBill({
     required BillInfo bill,
     required int ledgerId,
     String? sourceText,
-    bool requestCategoryChoice = false,
     List<String>? billingTypes,
     List<String>? customTagNames,
     AppLocalizations? l10n,
@@ -73,17 +60,17 @@ class BillCreationService {
 
     // 2. 查询对应类型的所有分类（**只取本账本**：分类严格归属账本，
     //    跨账本取数会让「投资账本里没有餐饮」的账单匹配到别的账本的餐饮，
-    //    落库后这笔账的分类就不在当前账本的分类树里了）
-    //
-    //    上游 #658 把「完整树」和「可写叶子」拆成两步：hierarchy 用来识别
-    //    AI 回的是父分类并进子树挑子类，categories 只保留可记账的叶子。
-    final hierarchy =
-        await getCategoriesByType(transactionType, ledgerId: ledgerId);
-    final categories = CategoryHierarchy.getUsableCategories(hierarchy);
+    //    落库后这笔账的分类就不在当前账本的分类树里了）。
+    //    #716 起一级、二级都可记账：forLedger 已按账本收敛（共享账本 Editor
+    //    走 Owner 镜像），这里只需再按收/支过滤。
+    final ledger = await repo.getLedgerById(ledgerId);
+    final categories = (await CategoryHierarchy.forLedger(repo, ledger))
+        .where((category) => category.kind == transactionType)
+        .toList();
 
     // 3. 匹配分类(AI 名称 → 完全匹配 → 模糊匹配 → 规则匹配 → 兜底"其他")
-    //    定制：requestCategoryChoice 一律 false —— 我们的匹配会自己进子树挑
-    //    子类，挑不出来就落未分类，不把「选哪个子类」抛回给对话。
+    //    定制：不再把「选哪个子类」抛回给对话；父级泛称先试子树匹配，失败就
+    //    直接落在父级本身（#716），只有整条匹配链都失败才落兜底/未分类。
     // 3.0 分类序号：prompt 把当前账本的分类编了号，模型回 category_index 时
     //     直接按同一份有序名单反查成名字，再走下面的匹配链。
     //     这一步是"确定性引用"——不再依赖模型把「外出就餐」这种口语名一字不差
@@ -111,12 +98,14 @@ class BillCreationService {
     }
 
     var categoryId = _matchCategory(aiCategory, bill.note ?? '', categories,
-        hierarchy: hierarchy,
-        sourceText: sourceText,
-        requestCategoryChoice: requestCategoryChoice);
+        sourceText: sourceText);
     if (categoryId == null && categories.isNotEmpty) {
       categoryId = _fallbackCategoryId(categories);
     }
+    final category = categories.firstWhereOrNull((c) => c.id == categoryId);
+    // Editor 在共享账本里只有 Owner 镜像分类（synthetic 负 id），不能写本地
+    // category_id，改为写 category_sync_id_override。
+    final sharedCategory = category != null && category.id < 0;
 
     // 3.5 账本本位币 + AI 给的币种(.docs/multi-currency-ai A1/A2)
     final ledgerBase = await _ledgerCurrency(ledgerId);
@@ -192,7 +181,8 @@ class BillCreationService {
       ledgerId: ledgerId,
       type: transactionType,
       amount: amount.abs(),
-      categoryId: categoryId,
+      categoryId: sharedCategory ? null : categoryId,
+      categorySyncIdOverride: sharedCategory ? category!.syncId : null,
       accountId: accountId,
       toAccountId: toAccountId,
       happenedAt: happenedAt,
@@ -216,11 +206,8 @@ class BillCreationService {
     }
 
     // 7. 汇总日志
-    String? categoryName;
+    final categoryName = category?.name;
     String? accountName;
-    if (categoryId != null) {
-      categoryName = categories.firstWhereOrNull((c) => c.id == categoryId)?.name;
-    }
     if (accountId != null) {
       accountName = (await repo.getAccount(accountId))?.name;
     }
@@ -262,35 +249,16 @@ class BillCreationService {
     return 'expense';
   }
 
-  /// 获取该类型的完整分类树，包括有子分类的父分类。
-  ///
-  /// 定制：保留 `ledgerId`（上游只有 type）—— 分类严格归属账本，离开账本就
-  /// 会把别的账本的同名分类当成候选。
-  Future<List<Category>> getCategoriesByType(String type,
-      {int? ledgerId}) async {
-    final top = await repo.getTopLevelCategories(type, ledgerId: ledgerId);
-    final all = <Category>[...top];
-    for (final c in top) {
-      all.addAll(await repo.getSubCategories(c.id));
-    }
-    return all;
-  }
-
   /// 按 AI 给的 category 名称匹配本地分类。完全匹配 → 模糊匹配 → 规则匹配。
   ///
-  /// 定制账本的分类是「父 / 子」两层且只有叶子可记账。prompt 现在给的就是
-  /// 「餐饮 / 买菜做饭」这种路径，所以这里要能剥掉父级；模型偶尔还会回父级
-  /// 泛称（「餐饮」），那就落到该父级子树里按备注挑一个，挑不出来且只有一个
-  /// 子分类时直接用那个，仍不行就返回 null（落未分类，绝不错记到别的族）。
-  ///
-  /// [hierarchy] 是含父分类的完整树：上游 #658 用它判断 AI 回的是不是父级，
-  /// 我们同样用它，避免为找父级再打一次库查询。
+  /// 定制账本的分类是「父 / 子」两层，#716 起两级都可直接记账。prompt 给的是
+  /// 「餐饮 / 买菜做饭」这种路径或一级名，所以这里要能剥掉父级；模型回父级
+  /// 泛称（「餐饮」）时优先进子树按备注挑子类，挑不出来就**落在父级本身**
+  /// （不再落未分类），只有 name 和规则都匹配不到才由上层决定未分类。
   int? _matchCategory(
     String? aiCategoryName,
     String note,
     List<Category> categories, {
-    required List<Category> hierarchy,
-    required bool requestCategoryChoice,
     String? sourceText,
   }) {
     if (categories.isEmpty) return null;
@@ -299,11 +267,14 @@ class BillCreationService {
       final raw = aiCategoryName.trim();
       final leaf = _leafName(raw);
 
-      // 父级优先：AI 给的是父分类名（或「父 / 子」里的父）→ 进子树挑子类。
-      // 我们的定制不弹「请选择子类」，挑不出来就继续往下走。
+      // 父级优先：AI 给的是父分类名（或「父 / 子」里的父）→ 进子树挑子类；
+      // 挑不出来就落在父级本身（#716 起允许一级直接记账）。
+      // 注意 categories 已含一级与二级，父级判断看 parentId/level 是否为空。
       for (final candidate in {raw, leaf}) {
-        final parent = hierarchy.firstWhereOrNull((c) =>
-            c.parentId == null && _normName(c.name) == _normName(candidate));
+        final parent = categories.firstWhereOrNull((c) =>
+            c.level == 1 &&
+            c.parentId == null &&
+            _normName(c.name) == _normName(candidate));
         if (parent == null) continue;
         final children =
             categories.where((c) => c.parentId == parent.id).toList();
@@ -323,10 +294,9 @@ class BillCreationService {
               '[分类匹配-父级唯一] AI 分类"$raw" → ${children.first.name}(ID:${children.first.id})');
           return children.first.id;
         }
-        if (requestCategoryChoice) {
-          throw BillCategoryNeedsChoice(
-              parent: parent.name, choices: children.map((c) => c.name).toList());
-        }
+        logger.debug(_tag,
+            '[分类匹配-父级直记] AI 分类"$raw" → 父「${parent.name}」(ID:${parent.id})');
+        return parent.id;
       }
 
       // 完全匹配：原样（AI 可能回了自定义分类的完整名）或剥掉父级后

@@ -301,10 +301,9 @@ void main() {
       final confirm = find.descendant(
           of: find.byType(BottomSheet),
           matching: find.widgetWithText(BeeButton, '确定'));
-      expect(tester.widget<BeeButton>(confirm).onPressed, isNull);
+      expect(tester.widget<BeeButton>(confirm).onPressed, isNotNull);
       expect(find.widgetWithText(RecordingSubcategoryChip, parentName),
           findsNothing);
-      expect(tester.widget<BeeButton>(confirm).onPressed, isNull);
       await tester.enterText(
           find.descendant(
               of: find.byType(BottomSheet), matching: find.byType(TextField)),
@@ -702,7 +701,7 @@ void main() {
     final saved = (await db.select(db.transactions).get()).single;
     expect(saved.amount, 32);
     expect(saved.note, '切换前的备注');
-    expect(saved.categoryId, lunchId);
+    expect(saved.categoryId, home.id);
     expect(saved.excludeFromBudget, isTrue);
     expect(tester.takeException(), isNull);
   });
