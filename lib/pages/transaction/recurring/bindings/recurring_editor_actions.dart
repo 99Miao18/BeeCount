@@ -304,7 +304,8 @@ mixin _RecurringEditorActions on ConsumerState<RecurringEditorControls> {
       context,
       tags: [
         for (final tag in options)
-          BeeTagData('${tag.id}', tag.name, tagDetailColor(tag.color, color)),
+          BeeTagData('${tag.id}', ProjectTags.displayName(tag.name),
+              tagDetailColor(tag.color, color)),
       ],
       selected: _selectedTags(options).map((tag) => '${tag.id}').toSet(),
     );

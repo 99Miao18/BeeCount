@@ -10,6 +10,7 @@ import '../../../../data/db.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../providers.dart';
 import '../../../../services/billing/post_processor.dart';
+import '../../../../services/project/project_tags.dart';
 import '../../../../services/data/recurring_transaction_service.dart';
 import '../../../../services/system/logger_service.dart';
 import '../../../../utils/account_type_utils.dart';
@@ -216,7 +217,9 @@ class _RecurringEditorControlsState
           label: l.transactionReceiptTags,
           value: selectedTags.isEmpty
               ? l.tagSelectTitle
-              : selectedTags.map((tag) => tag.name).join(', '),
+              : selectedTags
+                  .map((tag) => ProjectTags.displayName(tag.name))
+                  .join(', '),
           icon: 'Tag',
           onSelect: tags == null ? null : () => _selectTags(tags)),
       BeeRecurringEditorField.frequency: BeeRecurringEditorValue(

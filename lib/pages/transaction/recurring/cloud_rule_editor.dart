@@ -26,6 +26,7 @@ import '../../shared/currency/currency_flag.dart';
 import '../../shared/selectors/currency_picker_sheet.dart';
 import '../../shared/selectors/ledger_selector_dialog.dart';
 import '../../tag/detail/bindings/tag_detail.dart' show tagDetailColor;
+import '../../../services/project/project_tags.dart';
 import 'bindings/recurring_editor_controls.dart';
 import 'bindings/recurring_editor_pickers.dart';
 import 'bindings/recurring_editor_scaffold.dart';
@@ -187,7 +188,8 @@ class _CloudRuleEditorState extends ConsumerState<CloudRuleEditor> {
     final ids = selectedTagIds;
     return [
       for (final tag in book.tags)
-        if (ids.contains(tag['id'])) tag['name'] as String,
+        if (ids.contains(tag['id']))
+          ProjectTags.displayName(tag['name'] as String),
     ];
   }
 
@@ -199,7 +201,9 @@ class _CloudRuleEditorState extends ConsumerState<CloudRuleEditor> {
       context,
       tags: [
         for (final tag in book.tags)
-          BeeTagData(tag['id'] as String, tag['name'] as String,
+          BeeTagData(
+              tag['id'] as String,
+              ProjectTags.displayName(tag['name'] as String),
               tagDetailColor(tag['color'] as String?, color)),
       ],
       selected: selectedTagIds,
