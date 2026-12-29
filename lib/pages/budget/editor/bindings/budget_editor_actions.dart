@@ -31,7 +31,11 @@ mixin _BudgetEditorActions on ConsumerState<BudgetEditPage> {
     });
     try {
       final repo = ref.read(repositoryProvider);
-      final categories = await repo.getAllCategories();
+      // 分类预算只能选当前账本的支出一级分类：分类严格归属账本，
+      // 之前用 getAllCategories() 会把其它账本的一级分类按 sortOrder 混进来，
+      // 选择列表看起来就是乱的（两个账本的同名/近似分类交错）。
+      final categories =
+          await repo.getTopLevelCategories('expense', ledgerId: _ledgerId);
       final total =
           widget.budget == null ? await repo.getTotalBudget(_ledgerId) : null;
       if (!mounted) return;
@@ -61,7 +65,6 @@ mixin _BudgetEditorActions on ConsumerState<BudgetEditPage> {
         title: l.budgetCategoryLabel,
         child: BeeChoicePicker<Category>(
             items: _categories
-                .where((c) => c.kind == 'expense' && c.parentId == null)
                 .map((c) => BeeChoice(
                     value: c,
                     title: CategoryUtils.getDisplayName(c.name, context),
