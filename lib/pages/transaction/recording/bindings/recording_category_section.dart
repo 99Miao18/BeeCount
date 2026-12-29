@@ -485,7 +485,7 @@ class _RecordingCategorySectionState
                                   Text(l10n.analyticsCategoryUnspecified,
                                       style: TextStyle(
                                           fontSize: 12,
-                                          color: scheme.hintColor)),
+                                          color: Theme.of(sheetContext).hintColor)),
                                 ]),
                           ),
                           if (parentSelected)

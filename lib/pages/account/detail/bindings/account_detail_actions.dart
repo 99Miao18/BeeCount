@@ -378,7 +378,6 @@ mixin _AccountDetailActions on ConsumerState<AccountDetailPage> {
         danger: true);
     if (ok && mounted) {
       await repo.deleteAccount(c.account.id);
-      await CreditCardBillingRuleStore.clear(c.account.id);
       if (mounted) {
         ref.read(statsRefreshProvider.notifier).state++;
         PostProcessor.sync(ref, ledgerId: ref.read(currentLedgerIdProvider));
