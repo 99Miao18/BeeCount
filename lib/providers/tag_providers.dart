@@ -40,14 +40,18 @@ final allTagsProvider = FutureProvider<List<Tag>>((ref) async {
 /// Editor + 共享账本 → 只看 Owner mirror tags;单人账本 / Owner → 排除 mirror。
 /// 之后再按当前账本钥匙剔除别账本的项目（项目 = `◆` 前缀标签，见
 /// `services/project/project_tags.dart`）。
-final tagsForCurrentLedgerProvider = FutureProvider<List<Tag>>((ref) async {
+final tagsForCurrentLedgerProvider = FutureProvider<List<Tag>>((ref) =>
+    ref.watch(tagsForLedgerProvider(ref.watch(currentLedgerIdProvider)).future));
+
+/// 指定账本的可用标签（共享账本 Editor 只取 Owner 镜像，再按项目标签作用域过滤）。
+final tagsForLedgerProvider =
+    FutureProvider.family<List<Tag>, int>((ref, ledgerId) async {
   ref.watch(tagListRefreshProvider);
   ref.watch(sharedResourceRefreshProvider);  // WS 推送后强制 rebuild
   final repo = ref.watch(repositoryProvider);
   final scopeFuture = ref.watch(currentProjectScopeProvider.future);
   final all = await repo.getAllTags();
   if (repo is! LocalRepository) return all;
-  final ledgerId = ref.watch(currentLedgerIdProvider);
   final ctx = await repo.db.loadLedgerPickerContext(ledgerId);
   final filtered = await repo.db.filterTagsForLedger(all, ctx);
   final usage = await repo.db.projectTagUsage(ledgerId);
