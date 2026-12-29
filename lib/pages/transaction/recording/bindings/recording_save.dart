@@ -44,6 +44,21 @@ Future<void> persistRecordingDraft(
     throw StateError('Selected category is no longer available');
   }
   final repo = ref.read(repositoryProvider);
+  final ledger = await repo.getLedgerById(ledgerId);
+  if (ledger == null) {
+    throw StateError('Recording ledger is unavailable');
+  }
+  final isEditorInShared = ledger.isShared && ledger.myRole != 'owner';
+  if (res.accountId != null) {
+    if (isEditorInShared && res.accountId! >= 0) {
+      throw StateError(
+          'Personal accounts cannot be used in a joined shared ledger');
+    }
+    if (!isEditorInShared && res.accountId! < 0) {
+      throw StateError(
+          'Shared accounts cannot be used outside a joined shared ledger');
+    }
+  }
   int transactionId;
   // §7 v25:Category 是来自 SharedLedger* 的 synthetic (id<0)时,
   // categoryId 留 null,override 走 syncId。同理对 account/toAccount。
@@ -61,6 +76,9 @@ Future<void> persistRecordingDraft(
   final accountOverride = isSyntheticAccount
       ? await _resolveSyncIdByAccountId(ref, res.accountId!, ledgerId)
       : null;
+  if (isSyntheticAccount && repo is LocalRepository && accountOverride == null) {
+    throw StateError('Selected shared account is no longer available');
+  }
   if (editingId != null) {
     transactionId = editingId;
     // 上游 #658：编辑前校验这笔还在本账本，并把字段更新、标签/附件写库
@@ -291,6 +309,8 @@ Future<int?> defaultRecordingAccount(
   try {
     final ledger = await ref.read(ledgerByIdProvider(ledgerId).future);
     if (ledger == null) return null;
+    // 他人共享账本（Editor）绝不自动带入本人默认个人账户。
+    if (ledger.isShared && ledger.myRole != 'owner') return null;
 
     Future<bool> usable(int id) async {
       final account = await ref.read(accountByIdProvider(id).future);

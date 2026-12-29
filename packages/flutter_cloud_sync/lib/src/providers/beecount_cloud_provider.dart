@@ -5145,6 +5145,8 @@ class BeeCountCloudSharedAccount {
     this.paymentDueDay,
     this.bankName,
     this.cardLastFour,
+    this.hidden = false,
+    this.excludeFromTotal = false,
   });
 
   final String syncId;
@@ -5158,6 +5160,8 @@ class BeeCountCloudSharedAccount {
   final int? paymentDueDay;
   final String? bankName;
   final String? cardLastFour;
+  final bool hidden;
+  final bool excludeFromTotal;
 
   factory BeeCountCloudSharedAccount.fromJson(Map<String, dynamic> json) {
     return BeeCountCloudSharedAccount(
@@ -5172,6 +5176,10 @@ class BeeCountCloudSharedAccount {
       paymentDueDay: (json['payment_due_day'] as num?)?.toInt(),
       bankName: json['bank_name'] as String?,
       cardLastFour: json['card_last_four'] as String?,
+      hidden: (json['hidden'] as bool?) ?? false,
+      excludeFromTotal: (json['exclude_from_total'] as bool?) ??
+          (json['excludeFromTotal'] as bool?) ??
+          false,
     );
   }
 }

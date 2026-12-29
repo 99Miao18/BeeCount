@@ -387,7 +387,7 @@ class _RecordingCategorySectionState
                                       .toList(),
                                   selected: widget.selectedId?.toString(),
                                   immediate: true,
-                                  textScale: 1.35,
+                                  textScale: 1.25,
                                   useParentLabelBuilder:
                                       l10n.categoryPickerUseParent,
                                   searchLabel: l10n.searchCategoryHint,
@@ -438,45 +438,88 @@ class _RecordingCategorySectionState
       context,
       title: CategoryUtils.getDisplayName(parent.name, context),
       child: Builder(builder: (sheetContext) {
-        BeeCategoryChoice choice(Category category) => BeeCategoryChoice(
-              id: category.id.toString(),
-              label:
-                  CategoryUtils.getDisplayName(category.name, context),
-              enabled: true,
-              icon: CategoryIconBadge(
-                category: category,
-                extent: 20,
-                color: Theme.of(context).colorScheme.onSurface,
-              ),
-            );
+        final scheme = Theme.of(sheetContext).colorScheme;
+        final parentSelected = widget.selectedId == parent.id;
+        final parentName = CategoryUtils.getDisplayName(parent.name, context);
         return SizedBox(
           height: height,
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: RecordingSubcategoryGrid(
-              textScale: 1.35,
-              items: [
-                BeeCategoryChoice(
-                  id: parent.id.toString(),
-                  label: CategoryUtils.getDisplayName(parent.name, context),
-                  enabled: true,
-                  inlineDetail: l10n.analyticsCategoryUnspecified,
-                  icon: CategoryIconBadge(
-                    category: parent,
-                    extent: 20,
-                    color: Theme.of(context).colorScheme.onSurface,
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // 一级分类单独占一整行（直接记到一级）。
+                  Material(
+                    color: parentSelected
+                        ? BeeCardTheme.of(sheetContext).surface
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(14),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => Navigator.of(sheetContext).pop(parent),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 11),
+                        child: Row(children: [
+                          CategoryIconBadge(
+                            category: parent,
+                            extent: 32,
+                            color: scheme.onSurface,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(parentName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight:
+                                              parentSelected
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w500,
+                                          color: scheme.onSurface)),
+                                  const SizedBox(height: 2),
+                                  Text(l10n.analyticsCategoryUnspecified,
+                                      style: TextStyle(
+                                          fontSize: 12,
+                                          color: scheme.hintColor)),
+                                ]),
+                          ),
+                          if (parentSelected)
+                            Icon(Icons.check_circle,
+                                size: 20, color: scheme.primary),
+                        ]),
+                      ),
+                    ),
                   ),
-                ),
-                ...children.map(choice),
-              ],
-              selected: widget.selectedId?.toString(),
-              onSelected: (id) {
-                Navigator.of(sheetContext).pop(
-                    parent.id.toString() == id
-                        ? parent
-                        : children.firstWhere((c) => c.id.toString() == id));
-              },
-            ),
+                  const SizedBox(height: 12),
+                  // 二级分类另起一行，两列排列。
+                  RecordingSubcategoryGrid(
+                    columns: 2,
+                    textScale: 1.35,
+                    items: children
+                        .map((category) => BeeCategoryChoice(
+                              id: category.id.toString(),
+                              label: CategoryUtils.getDisplayName(
+                                  category.name, context),
+                              enabled: true,
+                              icon: CategoryIconBadge(
+                                category: category,
+                                extent: 20,
+                                color: scheme.onSurface,
+                              ),
+                            ))
+                        .toList(),
+                    selected: widget.selectedId?.toString(),
+                    onSelected: (id) {
+                      Navigator.of(sheetContext).pop(children
+                          .firstWhere((c) => c.id.toString() == id));
+                    },
+                  ),
+                ]),
           ),
         );
       }),

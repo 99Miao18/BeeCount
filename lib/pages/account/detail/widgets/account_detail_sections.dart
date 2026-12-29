@@ -38,10 +38,9 @@ class AccountDetailSummary extends ConsumerWidget {
     final compact = ref.watch(compactAmountProvider);
     final base = ref.watch(baseCurrencyProvider);
     final rates = ref.watch(effectiveRatesProvider).valueOrNull;
-    final valuation = isValuationOnlyType(account.type),
-        credit = account.type == 'credit_card';
-    final liability = isLiabilityType(account.type),
-        symbol = getDistinctCurrencySymbol(account.currency);
+    final credit = account.type == 'credit_card';
+    final loan = account.type == 'loan';
+    final symbol = getDistinctCurrencySymbol(account.currency);
     final metadata = [
       if (account.bankName?.isNotEmpty == true) account.bankName!,
       if (account.cardLastFour?.isNotEmpty == true)
@@ -68,18 +67,24 @@ class AccountDetailSummary extends ConsumerWidget {
             final debt = amounts.debt, available = amounts.estimatedAvailable;
             final value = credit
                 ? (amounts.overpayment > 0 ? amounts.overpayment : debt)
-                : valuation && liability
+                : loan && s.balance <= 0
                     ? s.balance.abs()
                     : s.balance;
             final label = credit
                 ? (amounts.overpayment > 0
                     ? l.creditCardOverpayment
                     : l.creditCardOwed)
-                : valuation
-                    ? (liability
-                        ? l.valuationCurrentDebt
-                        : l.valuationCurrentValue)
-                    : l.accountBalance;
+                : loan
+                    ? (s.balance > 0
+                        ? l.loanOverpayment
+                        : l.valuationCurrentDebt)
+                    : (account.type == 'investment' ||
+                            account.type == 'social_fund' ||
+                            account.type == 'insurance' ||
+                            account.type == 'real_estate' ||
+                            account.type == 'vehicle')
+                        ? l.valuationCurrentValue
+                        : l.accountBalance;
             final due =
                 daysUntilAccountPayment(account.paymentDueDay, DateTime.now());
             final scheme = Theme.of(context).colorScheme;
@@ -105,8 +110,12 @@ class AccountDetailSummary extends ConsumerWidget {
                       properties: [
                         BeeAccountProperty(
                             label: l.v4AccountNetWorthLabel,
-                            value: l.v4AccountIncluded,
-                            icon: const BeeLineIcon('Check', size: 11),
+                            value: account.excludeFromTotal
+                                ? l.accountExcludedTag
+                                : l.v4AccountIncluded,
+                            icon: BeeLineIcon(
+                                account.excludeFromTotal ? 'EyeOff' : 'Check',
+                                size: 11),
                             onPressed: onInfo),
                         BeeAccountProperty(
                             label: l.v4AccountLinkedBooks,
@@ -212,14 +221,156 @@ class AccountDetailSummary extends ConsumerWidget {
               tone: BeeTone.error,
               action:
                   BeeButton(label: l.v4RecordingRetry, onPressed: onRetry))),
-      if (valuation) ...[
-        const SizedBox(height: 12),
-        BeeButton(
-            label: liability ? l.valuationUpdateDebt : l.valuationUpdateValue,
-            icon: const BeeLineIcon('PencilLine'),
-            onPressed: onValue),
-      ],
     ]);
+  }
+}
+
+
+
+/// 贷款账户超额还本转正时的温和提示条（不阻塞操作）。
+class LoanOverpaymentNoticeBanner extends StatelessWidget {
+  const LoanOverpaymentNoticeBanner({super.key, required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final tint = isDark ? const Color(0xFF60A5FA) : const Color(0xFF1890FF);
+    return Container(
+      key: const ValueKey('loan-overpay-notice'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: tint.withValues(alpha: isDark ? 0.16 : 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: tint.withValues(alpha: 0.28)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: BeeLineIcon('Info', size: 15, color: tint),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.45,
+                color: theme.colorScheme.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// v40 云同步升级检测到的原估值账户历史遗留流水一次性核对横幅（防多设备二次扣减）。
+class LegacyValuationNoticeBanner extends StatelessWidget {
+  const LegacyValuationNoticeBanner({
+    super.key,
+    required this.title,
+    required this.body,
+    required this.keepOldLabel,
+    required this.recalcLabel,
+    required this.onKeepOld,
+    required this.onRecalc,
+  });
+
+  final String title;
+  final String body;
+  final String keepOldLabel;
+  final String recalcLabel;
+  final VoidCallback onKeepOld;
+  final VoidCallback onRecalc;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final warnColor = beeToneColor(context, BeeTone.warning);
+    return Container(
+      key: const ValueKey('legacy-valuation-notice-banner'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: warnColor.withValues(alpha: isDark ? 0.16 : 0.12),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: warnColor.withValues(alpha: 0.35)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final stackActions = bounds.maxWidth < 310 ||
+              MediaQuery.textScalerOf(context).scale(12) > 14;
+          final keepBtn = BeeButton(
+            key: const ValueKey('legacy-notice-keep-old'),
+            compact: true,
+            label: keepOldLabel,
+            onPressed: onKeepOld,
+          );
+          final recalcBtn = BeeButton(
+            key: const ValueKey('legacy-notice-recalc'),
+            compact: true,
+            kind: BeeButtonKind.secondary,
+            label: recalcLabel,
+            onPressed: onRecalc,
+          );
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: BeeLineIcon('TriangleAlert',
+                        size: 16, color: warnColor),
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        height: 1.4,
+                        color: warnColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 5),
+              Text(
+                body,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.45,
+                  color: theme.hintColor,
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (stackActions) ...[
+                keepBtn,
+                const SizedBox(height: 6),
+                recalcBtn,
+              ] else
+                Row(
+                  children: [
+                    Expanded(child: keepBtn),
+                    const SizedBox(width: 8),
+                    Expanded(child: recalcBtn),
+                  ],
+                ),
+            ],
+          );
+        },
+      ),
+    );
   }
 }
 
@@ -348,63 +499,5 @@ class _AccountDistributionState
                     }
                   }))),
     ]));
-  }
-}
-
-Future<double?> showAccountValuationDialog(
-        BuildContext context, db.Account account) =>
-    showDialog<double>(
-        context: context,
-        builder: (_) => _AccountValuationDialog(account: account));
-
-class _AccountValuationDialog extends StatefulWidget {
-  const _AccountValuationDialog({required this.account});
-  final db.Account account;
-  @override
-  State<_AccountValuationDialog> createState() => _AccountValuationState();
-}
-
-class _AccountValuationState extends State<_AccountValuationDialog> {
-  late final _text = TextEditingController(
-      text: widget.account.initialBalance.abs().toStringAsFixed(2));
-  bool _invalid = false;
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context),
-        liability = isLiabilityType(widget.account.type);
-    return BeeDialog(
-        title: Text(liability ? l.valuationUpdateDebt : l.valuationUpdateValue),
-        content: TextField(
-            controller: _text,
-            autofocus: true,
-            keyboardType: const TextInputType.numberWithOptions(
-                decimal: true, signed: true),
-            decoration: InputDecoration(
-                prefixText:
-                    '${getDistinctCurrencySymbol(widget.account.currency)} ',
-                hintText:
-                    liability ? l.valuationDebtHint : l.valuationAccountHint,
-                errorText: _invalid ? l.v4AmountInvalid : null)),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(l.commonCancel)),
-          FilledButton(
-              onPressed: () {
-                final value = double.tryParse(_text.text.trim());
-                if (value == null || !value.isFinite) {
-                  setState(() => _invalid = true);
-                  return;
-                }
-                Navigator.pop(context, value);
-              },
-              child: Text(l.commonOk))
-        ]);
   }
 }
