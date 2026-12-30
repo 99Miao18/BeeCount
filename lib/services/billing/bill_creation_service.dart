@@ -322,12 +322,17 @@ class BillCreationService {
         : ledgerCurrency.toUpperCase();
     final requestedCurrency = bill.currency?.trim().toUpperCase();
 
+    final candidateAccounts = await _loadCandidateAccounts(ledger);
     int? accountId;
     int? toAccountId;
     if (transactionType == 'transfer') {
       final source = bill.fromAccount ?? bill.account;
       if (source != null && source.trim().isNotEmpty) {
-        accountId = await _matchAccountByName(source, requestedCurrency);
+        accountId = _matchAccountByName(
+          source,
+          requestedCurrency,
+          candidateAccounts,
+        )?.id;
       }
       if (bill.toAccount != null && bill.toAccount!.trim().isNotEmpty) {
         final fromCurrency = accountId == null
@@ -335,20 +340,24 @@ class BillCreationService {
             : (await repo.getAccount(accountId))?.currency.toUpperCase();
         final transferCurrency =
             fromCurrency ?? requestedCurrency ?? ledgerBase;
-        toAccountId =
-            await _matchAccountByName(bill.toAccount!, transferCurrency);
+        toAccountId = _matchAccountByName(
+          bill.toAccount!,
+          transferCurrency,
+          candidateAccounts,
+        )?.id;
       }
       if (accountId != null && accountId == toAccountId) {
         toAccountId = null;
       }
     } else {
-      accountId = await _matchAccount(
+      accountId = (await _matchAccount(
         bill.account,
-        ledgerId,
+        ledger,
+        candidateAccounts: candidateAccounts,
         transactionType: transactionType,
         requestedCurrency: requestedCurrency,
         ledgerBase: ledgerBase,
-      );
+      ))?.id;
     }
 
     final matchedAccount =
