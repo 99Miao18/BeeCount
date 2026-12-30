@@ -27,6 +27,9 @@ import 'providers/sync_providers.dart' as sp;
 import 'utils/voice_billing_helper.dart';
 import 'utils/image_billing_helper.dart';
 import 'pages/ai/ai_chat_page.dart';
+import 'pages/ai/task_center/ai_task_center_page.dart';
+import 'services/ai/task_center/ai_task_models.dart';
+import 'services/ai/task_center/ai_task_providers.dart';
 import 'services/platform/app_link_service.dart';
 import 'services/platform/quick_actions_service.dart';
 import 'services/billing/post_processor.dart';
@@ -66,6 +69,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
 
   // AppLink 监听订阅
   ProviderSubscription<AppLinkAction?>? _appLinkSubscription;
+  StreamSubscription<AiTaskToastEvent>? _aiTaskToastSub;
 
   // 快捷操作服务
   final QuickActionsService _quickActionsService = QuickActionsService();
@@ -116,6 +120,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _setupAppLinkListener();
       _setupQuickActions();
+      _setupAiTaskToastListener();
     });
   }
 
@@ -132,6 +137,31 @@ class _BeeAppState extends ConsumerState<BeeApp>
     // 处理可能在初始化前就触发的快捷操作
     _quickActionsService.processPendingAction();
     logger.info('QuickActions', 'BeeApp: 快捷操作服务已设置');
+  }
+
+  void _setupAiTaskToastListener() {
+    _aiTaskToastSub?.cancel();
+    _aiTaskToastSub =
+        ref.read(aiTaskQueueServiceProvider).toastEvents.listen((event) {
+      if (!mounted) return;
+      final l = AppLocalizations.of(context);
+      if (event.status == AiTaskStatus.pendingReview) {
+        showBeeToast(
+          context,
+          l.aiTaskToastPendingReady(event.savedOrPendingCount),
+          tone: BeeTone.neutral,
+        );
+      } else if (event.status == AiTaskStatus.autoBooked) {
+        final amountStr = (event.firstAmount ?? 0).toStringAsFixed(2);
+        showBeeToast(
+          context,
+          l.aiTaskToastAutoBooked(amountStr),
+          tone: BeeTone.success,
+        );
+      } else if (event.status == AiTaskStatus.failed) {
+        showBeeToast(context, l.aiTaskToastFailed, tone: BeeTone.warning);
+      }
+    });
   }
 
   /// 设置 AppLink 监听
@@ -151,8 +181,10 @@ class _BeeAppState extends ConsumerState<BeeApp>
             ref.read(pendingNewTransactionTypeProvider),
             categoryId: ref.read(pendingNewTransactionCategoryIdProvider),
             page: ref.read(pendingOpenPageProvider),
+            taskId: ref.read(pendingOpenTaskIdProvider),
           );
           ref.read(pendingAppLinkActionProvider.notifier).state = null;
+          ref.read(pendingOpenTaskIdProvider.notifier).state = null;
           _drainPendingDeepLink(trigger: 'listener');
         }
       },
@@ -404,6 +436,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
     String? type;
     int? categoryId;
     String? page;
+    String? taskId;
     if (action == AppLinkAction.newTransaction) {
       type = ref.read(pendingNewTransactionTypeProvider) ?? 'expense';
       categoryId = ref.read(pendingNewTransactionCategoryIdProvider);
@@ -411,9 +444,12 @@ class _BeeAppState extends ConsumerState<BeeApp>
       ref.read(pendingNewTransactionCategoryIdProvider.notifier).state = null;
     } else if (action == AppLinkAction.open) {
       page = ref.read(pendingOpenPageProvider);
+      taskId = ref.read(pendingOpenTaskIdProvider);
       ref.read(pendingOpenPageProvider.notifier).state = null;
+      ref.read(pendingOpenTaskIdProvider.notifier).state = null;
     }
-    _openDeepLink(action, type, categoryId: categoryId, page: page);
+    _openDeepLink(action, type,
+        categoryId: categoryId, page: page, taskId: taskId);
   }
 
   // ——— 深链「重建可恢复」打开 ———
@@ -431,6 +467,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
     String? type, {
     int? categoryId,
     String? page,
+    String? taskId,
   }) {
     SharedPreferences.getInstance().then((p) {
       p.setString(
@@ -440,6 +477,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
             'type': type,
             if (categoryId != null) 'categoryId': categoryId,
             if (page != null) 'page': page,
+            if (taskId != null) 'taskId': taskId,
             'ts': DateTime.now().millisecondsSinceEpoch,
           }));
     }).catchError((_) {});
@@ -514,9 +552,11 @@ class _BeeAppState extends ConsumerState<BeeApp>
     final type = data['type'] as String?;
     final categoryId = (data['categoryId'] as num?)?.toInt();
     final page = data['page'] as String?;
+    final taskId = data['taskId'] as String?;
     logger.info('AppLink',
-        'BeeApp: drain($trigger) 打开深链 $action type=$type categoryId=$categoryId page=$page');
-    _openDeepLink(action, type, categoryId: categoryId, page: page);
+        'BeeApp: drain($trigger) 打开深链 $action type=$type categoryId=$categoryId page=$page taskId=$taskId');
+    _openDeepLink(action, type,
+        categoryId: categoryId, page: page, taskId: taskId);
   }
 
   /// AppLink 动作的唯一派发出口:快捷项([_handleAppLinkAction])与
@@ -530,6 +570,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
     String? type, {
     int? categoryId,
     String? page,
+    String? taskId,
   }) {
     final nav = Navigator.of(context, rootNavigator: true);
     switch (action) {
@@ -557,7 +598,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
         ));
         break;
       case AppLinkAction.open:
-        _openPageForDeepLink(nav, page);
+        _openPageForDeepLink(nav, page, taskId: taskId);
         break;
       default:
         break;
@@ -565,7 +606,11 @@ class _BeeAppState extends ConsumerState<BeeApp>
   }
 
   /// 桌面卡片点击后，打开独立页面或切换到已有的明细、统计标签。
-  void _openPageForDeepLink(NavigatorState nav, String? page) {
+  void _openPageForDeepLink(
+    NavigatorState nav,
+    String? page, {
+    String? taskId,
+  }) {
     final tab = AppLinkService.mainTabForOpenPage(page);
     if (tab != null) {
       // 最近交易 / 仪表盘主体 → 主壳首页明细列表；统计 → 洞察 tab。
@@ -580,6 +625,10 @@ class _BeeAppState extends ConsumerState<BeeApp>
       case 'budget':
         nav.push(MaterialPageRoute(builder: (_) => const BudgetPage()));
         break;
+      case 'ai_tasks':
+        nav.push(MaterialPageRoute(
+            builder: (_) => AiTaskCenterPage(focusTaskId: taskId)));
+        break;
       default:
         logger.warning('AppLink', 'open 未知 page: $page');
         break;
@@ -590,6 +639,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
   void dispose() {
     _drainTimer?.cancel();
     _appLinkSubscription?.close();
+    _aiTaskToastSub?.cancel();
     _removeOverlay();
     _expandController.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -740,6 +790,8 @@ class _BeeAppState extends ConsumerState<BeeApp>
       _updateWidget();
       // 前台稳定后认领待处理深链(冷启动/主题变更重建后,在最终页面树上打开)
       _drainPendingDeepLink(trigger: 'resumed');
+      // 回到前台自动续跑可能被系统挂起的 AI 识别队列
+      ref.read(aiTaskQueueServiceProvider).resumeQueue();
     }
   }
 

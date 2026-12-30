@@ -9,6 +9,7 @@ import 'mine/widgets/mine_profile.dart';
 import 'mine/bindings/mine_cloud.dart';
 import 'mine/bindings/mine_actions.dart';
 import '../../providers/github_star_provider.dart';
+import '../../services/ai/task_center/ai_task_providers.dart';
 import '../../services/export/share_poster_service.dart';
 import '../../utils/website_urls.dart';
 import '../shared/widgets/feature_dot.dart';
@@ -58,6 +59,32 @@ class MinePage extends ConsumerWidget {
         ]);
     final stars = ref.watch(githubStarCountProvider).valueOrNull ??
         githubStarFallbackCount;
+    final aiTaskSummary = ref.watch(aiTaskSummaryProvider);
+    Widget smartBillingRow() {
+      Widget? trailing;
+      if (aiTaskSummary.pendingDraftCount > 0) {
+        trailing = BeeStatusPill(
+          label: l.aiTaskBadgePending(aiTaskSummary.pendingDraftCount),
+          tone: BeeTone.warning,
+        );
+      } else if (aiTaskSummary.failedCount > 0) {
+        trailing = BeeStatusPill(
+          label: l.aiTaskBadgeFailed(aiTaskSummary.failedCount),
+          tone: BeeTone.error,
+        );
+      }
+      if (trailing == null) {
+        return row(l.smartBilling, l.smartBillingDesc, 'Sparkles',
+            () => open(const SmartBillingPage()));
+      }
+      return BeeMenuRow(
+        title: l.smartBilling,
+        subtitle: l.smartBillingDesc,
+        leading: const BeeLineIcon('Sparkles', size: 19),
+        trailing: trailing,
+        onTap: () => open(const SmartBillingPage()),
+      );
+    }
     return V4PageScaffold(
         profileHeaderSkin: true,
         backgroundColor: BeeCardTheme.of(context).canvas,
@@ -79,8 +106,7 @@ class MinePage extends ConsumerWidget {
                 const MineProfileBinding(),
                 group(l.v4MineCloudGroup, [const MineCloudBinding()]),
                 group(l.v4MineFeaturesGroup, [
-                  row(l.smartBilling, l.smartBillingDesc, 'Sparkles',
-                      () => open(const SmartBillingPage())),
+                  smartBillingRow(),
                   row(l.dataManagement, l.dataManagementDesc, 'Database',
                       () => open(const DataManagementPage())),
                   row(l.projectTitle, l.projectSubtitle, 'FolderOpen',

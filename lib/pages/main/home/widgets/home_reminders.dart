@@ -7,8 +7,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../providers.dart';
 import '../../../../providers/budget_providers.dart';
+import '../../../../services/ai/task_center/ai_task_providers.dart';
 import '../../../../utils/month_range.dart';
 import '../../../../widgets/cloud_version_notice_card.dart';
+import '../../../ai/task_center/ai_task_editor_launcher.dart';
 
 /// Retains the original reminder windows and preference keys across V4.
 class HomeReminderPolicy {
@@ -40,11 +42,13 @@ class HomeReminders extends ConsumerStatefulWidget {
       required this.onAnnual,
       required this.onBudget,
       this.onCloudVersion,
+      this.onAiTasks,
       this.now});
   final ValueChanged<DateTime> onMonthly;
   final ValueChanged<int> onAnnual;
   final VoidCallback onBudget;
   final VoidCallback? onCloudVersion;
+  final VoidCallback? onAiTasks;
   final DateTime? now;
   @override
   ConsumerState<HomeReminders> createState() => _HomeRemindersState();
@@ -101,7 +105,68 @@ class _HomeRemindersState extends ConsumerState<HomeReminders> {
         cloudCompat.needsNotice &&
         dismissedPairs != null &&
         !dismissedPairs.contains(cloudCompat.dismissPairKey);
+    final aiTaskSummary = widget.onAiTasks != null
+        ? ref.watch(aiTaskSummaryProvider)
+        : null;
+    Widget? aiTaskBanner;
+    if (aiTaskSummary != null && aiTaskSummary.hasHomeBanner) {
+      late final String iconName;
+      late final String labelText;
+      late final String detailText;
+      late final String actionText;
+      if (aiTaskSummary.pendingDraftCount > 0) {
+        iconName = 'Inbox';
+        labelText =
+            l10n.aiTaskHomeBannerPendingTitle(aiTaskSummary.pendingDraftCount);
+        detailText = aiTaskSummary.activeCount > 0
+            ? l10n.aiTaskHomeBannerPendingWithRunning(aiTaskSummary.activeCount)
+            : l10n.aiTaskHomeBannerPendingDetail;
+        actionText = l10n.aiTaskHomeBannerGoReview;
+      } else if (aiTaskSummary.activeCount > 0) {
+        iconName = 'RefreshCw';
+        labelText =
+            l10n.aiTaskHomeBannerRunningTitle(aiTaskSummary.activeCount);
+        final src = aiTaskSummary.activeRunningTask?.sourceType;
+        detailText = l10n.aiTaskHomeBannerRunningDetail(
+          src != null
+              ? AiTaskEditorLauncher.sourceLabel(l10n, src)
+              : l10n.aiTaskCenterTitle,
+        );
+        actionText = l10n.aiTaskHomeBannerView;
+      } else {
+        iconName = 'CircleAlert';
+        labelText = l10n.aiTaskHomeBannerFailedTitle(aiTaskSummary.failedCount);
+        detailText = l10n.aiTaskHomeBannerFailedDetail;
+        actionText = l10n.aiTaskHomeBannerView;
+      }
+      aiTaskBanner = Padding(
+        key: const ValueKey('home-ai-task-banner'),
+        padding: const EdgeInsets.fromLTRB(17, 0, 17, 8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: widget.onAiTasks,
+          child: BeeSurface(
+            padding: const EdgeInsets.fromLTRB(12, 4, 6, 4),
+            child: BeeStatus(
+              label: labelText,
+              detail: detailText,
+              icon: BeeLineIcon(
+                iconName,
+                size: 20,
+                color: Theme.of(context).hintColor,
+              ),
+              action: TextButton(
+                onPressed: widget.onAiTasks,
+                child: Text(actionText, style: const TextStyle(fontSize: 12)),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     final cards = <Widget>[
+      if (aiTaskBanner != null) aiTaskBanner,
       if (showCloudVersion)
         Padding(
           padding: const EdgeInsets.fromLTRB(17, 0, 17, 8),
