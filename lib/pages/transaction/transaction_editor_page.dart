@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../shared/scaffold/widgets/page_scaffold.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -106,6 +108,7 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
   bool _cardReady = false;
   bool _cardInitFailed = false;
   bool _cardSaving = false;
+  bool _homeScrollScheduled = false;
   int? _cardInitialAccountId;
   late int _cardLedgerId;
   late DateTime _cardInitialDate;
@@ -263,8 +266,17 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
                                     setState(() => _cardSaving = saving);
                                   }
                                 },
-                                onTransferComplete: () =>
-                                    Navigator.pop(context),
+                                onTransferComplete: () {
+                                  _showLatestAfterRecording();
+                                  if (widget.embedded) {
+                                    // 内嵌记账 tab 不在路由栈里：保存后回明细并回顶。
+                                    ref
+                                        .read(bottomTabIndexProvider.notifier)
+                                        .state = 0;
+                                  } else {
+                                    Navigator.pop(context);
+                                  }
+                                },
                                 initialFromAccountId: widget.initialAccountId,
                                 initialToAccountId: widget.initialToAccountId,
                                 editingTransactionId:
@@ -481,6 +493,25 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
     ref.read(bottomTabIndexProvider.notifier).state = 0;
   }
 
+  /// 新记账/转账保存后，等记账页退出（或内嵌 tab 切回明细）时让首页回顶，
+  /// 露出最新一笔；编辑已有账单或取消不触发。连续「保存并再记一笔」只算一次。
+  void _showLatestAfterRecording() {
+    if (widget.editingTransactionId != null) return;
+    if (widget.embedded) {
+      // 内嵌在底部 tab：没有路由关闭事件，由保存流程切回明细后直接触发回顶。
+      ref.read(homeScrollToTopProvider.notifier).state++;
+      return;
+    }
+    if (_homeScrollScheduled) return;
+    final route = ModalRoute.of(context);
+    if (route == null) return;
+    _homeScrollScheduled = true;
+    final homeScroll = ref.read(homeScrollToTopProvider.notifier);
+    unawaited(route.completed.then((_) {
+      if (homeScroll.mounted) homeScroll.state++;
+    }));
+  }
+
   Future<void> _saveTransaction(
     Category c,
     String kind,
@@ -496,6 +527,7 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
         onCreated: (id) => _retryTransactionId = id);
     // 更新小组件数据（后台执行，不阻塞UI）
     if (mounted) {
+      if (!widget.embedded) _showLatestAfterRecording();
       updateAppWidget(ref);
     }
     _retryTransactionId = null;
@@ -509,9 +541,10 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
       );
     } else if (widget.embedded) {
       // 内嵌在底部 tab 时没有可 pop 的路由：清空草稿，切回「明细」tab，
-      // 让用户立刻看到刚记的那一笔（需求：保存后回明细）。
+      // 并让首页回顶，立刻露出最新一笔（需求：保存后回明细并回顶）。
       _resetCardDraft();
       ref.read(bottomTabIndexProvider.notifier).state = 0;
+      _showLatestAfterRecording();
     } else if (Navigator.of(context).canPop()) {
       Navigator.of(context).pop();
     }

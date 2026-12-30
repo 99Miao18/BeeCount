@@ -361,10 +361,8 @@ class TransactionListState extends ConsumerState<TransactionList> {
 
   /// 跳转到列表顶部
   void jumpToTop() {
-    try {
-      _controller.sliverController.jumpToIndex(0);
-    } catch (e) {
-      // 跳转失败，忽略错误
+    if (_controller.hasClients) {
+      _controller.jumpTo(_controller.position.minScrollExtent);
     }
   }
 
@@ -770,6 +768,8 @@ class TransactionListState extends ConsumerState<TransactionList> {
         },
         childCount: _flatItems.length,
         keepPosition: true,
+        // 保持浏览位置；但在顶部时，新发布的一天分组应立刻可见（保存后回顶不顶掉）。
+        keepPositionOffset: 1,
         onItemKey: (index) {
           final item = _flatItems[index];
           return item.$1 == 'transaction'
