@@ -5348,5 +5348,34 @@
         "type": "int"
       }
     }
-  }
+  },
+  "annualInviteName": "一笔一光年",
+  "annualInviteDay": "你点亮了 1 天",
+  "annualInviteYear": "{year} 年度账单",
+  "annualInviteDays": "你点亮了 {days} 天",
+  "annualInviteEntries": "你记下的 {entries} 笔收支，连成了星图。",
+  "annualInviteShort": "每一笔，都是一颗星",
+  "annualInviteOne": "这一笔，也值得记住",
+  "annualInviteQuiet": "你的年度星图已就绪",
+  "annualInvitePrivacy": "回顾这一年，金额默认隐藏。",
+  "annualInviteStart": "进入我的 {year}",
+  "annualInviteMute": "以后不再提醒我看年报",
+  "annualInviteMuted": "已关闭今后的年报提醒",
+  "annualInviteSetting": "跨年时提醒我查看年报",
+  "annualInviteUndo": "撤销",
+  "annualInviteOpen": "查看",
+  "annualInviteClose": "收起本年度提示条",
+  "annualInviteFailed": "年报暂时没能打开",
+  "annualInviteRetry": "重新加载",
+  "annualInviteReturn": "返回",
+  "annualInviteWait": "正在点亮星图…",
+  "annualStoryTitle": "一笔一光年",
+  "annualStoryFailed": "暂时无法打开沉浸版，请重试。",
+  "annualSpecialBadge": "跨年特别企划",
+  "annualSpecialReplayBadge": "3D 星轨回放",
+  "annualSpecialHeadline": "开启 {year} 沉浸式三维年度旅程",
+  "@annualSpecialHeadline": {"placeholders": {"year": {"type": "int"}}},
+  "annualSpecialSubtitle": "带配乐回顾全年星轨，可保存专属年度星图",
+  "annualSpecialAction": "开启",
+  "annualReportPreferences": "年度账单偏好"
 }

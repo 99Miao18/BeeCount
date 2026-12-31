@@ -11,25 +11,23 @@ import '../../../../services/ai/task_center/ai_task_providers.dart';
 import '../../../../utils/month_range.dart';
 import '../../../../widgets/cloud_version_notice_card.dart';
 import '../../../ai/task_center/ai_task_editor_launcher.dart';
+import '../../../report/annual/annual_reminder.dart';
+import 'annual_invitation.dart';
 
-/// Retains the original reminder windows and preference keys across V4.
+/// Monthly and budget reminders have independent dismissal preferences.
 class HomeReminderPolicy {
   HomeReminderPolicy(this.now, this.preferences);
   final DateTime now;
   final SharedPreferences preferences;
   static const monthlyKey = 'last_month_reminder_dismissed';
-  static const annualKey = 'annual_report_reminder_dismissed';
+  // Kept for callers that seed an existing pre-upgrade dismissal.
+  static const annualKey = AnnualReminder.legacyKey;
   static const budgetKey = 'budget_setup_hint_dismissed';
   String get monthKey => '${now.year}-${now.month}';
-  int get reportYear => now.month == 1 ? now.year - 1 : now.year;
   bool get monthly =>
       now.day <= 7 && preferences.getString(monthlyKey) != monthKey;
-  bool get annual =>
-      ((now.month == 12 && now.day >= 15) || now.month == 1) &&
-      preferences.getInt(annualKey) != reportYear;
   bool get budget => !(preferences.getBool(budgetKey) ?? false);
   Future<void> dismissMonthly() => preferences.setString(monthlyKey, monthKey);
-  Future<void> dismissAnnual() => preferences.setInt(annualKey, reportYear);
   Future<void> dismissBudget() => preferences.setBool(budgetKey, true);
 }
 
@@ -56,7 +54,7 @@ class HomeReminders extends ConsumerStatefulWidget {
 
 class _HomeRemindersState extends ConsumerState<HomeReminders> {
   HomeReminderPolicy? policy;
-  bool monthly = false, annual = false, budget = false;
+  bool monthly = false, budget = false;
   @override
   void initState() {
     super.initState();
@@ -71,7 +69,6 @@ class _HomeRemindersState extends ConsumerState<HomeReminders> {
     setState(() {
       policy = loaded;
       monthly = loaded.monthly;
-      annual = loaded.annual;
       budget = loaded.budget;
     });
   }
@@ -170,6 +167,11 @@ class _HomeRemindersState extends ConsumerState<HomeReminders> {
     }
 
     final cards = <Widget>[
+      AnnualInvitation(
+        blocked: aiTaskBanner != null || showCloudVersion,
+        onClassic: widget.onAnnual,
+        now: widget.now,
+      ),
       if (aiTaskBanner != null) aiTaskBanner,
       if (showCloudVersion)
         Padding(
@@ -199,17 +201,6 @@ class _HomeRemindersState extends ConsumerState<HomeReminders> {
             },
             onDismiss: () =>
                 _dismiss(current.dismissMonthly, () => monthly = false)),
-      if (annual)
-        _notice(context,
-            icon: 'ChartNoAxesCombined',
-            label: l10n.homeAnnualReportReminder(current.reportYear),
-            action: l10n.homeAnnualReportView,
-            onOpen: () {
-              widget.onAnnual(current.reportYear);
-              setState(() => annual = false);
-            },
-            onDismiss: () =>
-                _dismiss(current.dismissAnnual, () => annual = false)),
       if (showBudget)
         _notice(context,
             icon: 'ChartPie',
@@ -219,7 +210,6 @@ class _HomeRemindersState extends ConsumerState<HomeReminders> {
             onDismiss: () =>
                 _dismiss(current.dismissBudget, () => budget = false)),
     ];
-    if (cards.isEmpty) return const SizedBox.shrink();
     return Column(mainAxisSize: MainAxisSize.min, children: cards);
   }
 
