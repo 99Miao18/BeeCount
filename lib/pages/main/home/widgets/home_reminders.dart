@@ -120,7 +120,10 @@ class _HomeRemindersState extends ConsumerState<HomeReminders> {
             l10n.aiTaskHomeBannerPendingTitle(aiTaskSummary.pendingDraftCount);
         detailText = aiTaskSummary.activeCount > 0
             ? l10n.aiTaskHomeBannerPendingWithRunning(aiTaskSummary.activeCount)
-            : l10n.aiTaskHomeBannerPendingDetail;
+            : (aiTaskSummary.anomalyCount > 0
+                ? l10n.aiTaskHomeBannerPendingWithAnomaly(
+                    aiTaskSummary.anomalyCount)
+                : l10n.aiTaskHomeBannerPendingDetail);
         actionText = l10n.aiTaskHomeBannerGoReview;
       } else if (aiTaskSummary.activeCount > 0) {
         iconName = 'RefreshCw';
@@ -135,7 +138,8 @@ class _HomeRemindersState extends ConsumerState<HomeReminders> {
         actionText = l10n.aiTaskHomeBannerView;
       } else {
         iconName = 'CircleAlert';
-        labelText = l10n.aiTaskHomeBannerFailedTitle(aiTaskSummary.failedCount);
+        labelText =
+            l10n.aiTaskHomeBannerFailedTitle(aiTaskSummary.anomalyCount);
         detailText = l10n.aiTaskHomeBannerFailedDetail;
         actionText = l10n.aiTaskHomeBannerView;
       }

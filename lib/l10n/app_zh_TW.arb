@@ -4516,7 +4516,7 @@
   "smartBillingReviewModeDesc": "預設自動辨識並自動記帳；開啟後先在任務中心核對再入帳",
   "smartBillingModeSummaryDefault": "目前生效：前景辨識 · 自動入帳（預設）\n提交後彈窗等待並直接寫入帳本；耗時較久時可點「轉入背景」。",
   "smartBillingModeSummaryBgAuto": "目前生效：背景靜默執行 · 自動入帳\n提交後立即返回原頁，背景完成自動記帳並通知；異常項留存任務中心可重試。",
-  "smartBillingModeSummaryFgReview": "目前生效：前景辨識 · 先入待確認區\n辨識完成後不直接寫帳本，單筆開啟完整記帳頁核對儲存，多筆進任務中心處理。",
+  "smartBillingModeSummaryFgReview": "目前生效：前景辨識 · 先入待確認區\n辨識完成後不直接寫入帳本，統一進入任務中心待確認區核對後一鍵或編輯入帳。",
   "smartBillingModeSummaryBgReview": "目前生效：背景靜默執行 · 待確認區核對\n提交即返不阻塞，背景完成後首頁提醒；集中核對原圖/原文後一鍵或編輯入帳。",
   "smartBillingAiStatusEnabled": "已啟用",
   "smartBillingAiStatusDisabled": "未啟用",
@@ -4792,6 +4792,28 @@
     "placeholders": {
       "size": {
         "type": "String"
+      }
+    }
+  },
+  "aiTaskHomeBannerPendingWithAnomaly": "另有 {anomalyCount} 項辨識異常 · 點擊核對",
+  "aiTaskBadgePendingAndAnomaly": "{pendingCount} 待確認 · {anomalyCount} 異常",
+  "accountReconcileLedgerLabel": "記入帳本",
+  "accountReconcileCategoryLabel": "平帳分類",
+  "accountReconcileSelectCategory": "選擇平帳分類",
+  "@aiTaskHomeBannerPendingWithAnomaly": {
+    "placeholders": {
+      "anomalyCount": {
+        "type": "int"
+      }
+    }
+  },
+  "@aiTaskBadgePendingAndAnomaly": {
+    "placeholders": {
+      "pendingCount": {
+        "type": "int"
+      },
+      "anomalyCount": {
+        "type": "int"
       }
     }
   }
