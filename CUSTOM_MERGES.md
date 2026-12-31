@@ -1,5 +1,7 @@
 # 定制版合并记录（CUSTOM_MERGES）
 
+> ⚠️ 本文档记录停在 2026-12-02（上游 `a432dcd2` #681，基线重置 `f405334` 之前），之后未再更新。现行的**覆盖点与定制清单**见 [`CUSTOM_OVERLAY.md`](CUSTOM_OVERLAY.md)；每个版本的合并进度见 `CHANGELOG.md` 与工作区 `D://DClaw//BeeCount-上游同步台账.md`。
+
 本仓库是 [TNT-Likely/BeeCount](https://github.com/TNT-Likely/BeeCount) 的定制分支
 （`custom-ledger-categories`），只改 App 端，保留对自建 BeeCount Cloud 的兼容。
 所有定制都不涉及服务端，云端仍是官方 1.x 接口。

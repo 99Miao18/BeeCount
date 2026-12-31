@@ -5,6 +5,9 @@ on:
   push:
     branches:
       - custom-ledger-categories
+    # 只改文档（*.md）的提交不触发构建，避免白跑一次 10 分钟的 CI
+    paths-ignore:
+      - '**.md'
 
 # 连着推两次时取消上一个还在跑的构建：既省 Actions 时长（公开仓库虽然不计费，
 # 但跑得越少越不容易触发异常判定），也避免两个进程抢同一个 artifact 名。
