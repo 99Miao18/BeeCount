@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/db.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../../providers/database_providers.dart';
 import '../../../providers/tag_providers.dart';
+import '../../../services/project/project_tags.dart';
 import '../tag_edit_page.dart';
 
 /// Real ledger resources, LRU ordering, creation permissions and draft binding.
@@ -30,6 +32,7 @@ class TagSelector extends ConsumerStatefulWidget {
 
 class _TagSelectorState extends ConsumerState<TagSelector> {
   late Set<int> _selectedIds = {...widget.selectedTagIds};
+  int? _loadedLedgerId;
   Color _color(Tag tag) {
     final hex = tag.color?.replaceFirst('#', '');
     final parsed = hex == null
@@ -40,18 +43,33 @@ class _TagSelectorState extends ConsumerState<TagSelector> {
         : Color(parsed);
   }
 
-  BeeTagData _model(Tag tag) => BeeTagData('${tag.id}', tag.name, _color(tag));
+  BeeTagData _model(Tag tag) => BeeTagData(
+      '${tag.id}', ProjectTags.displayName(tag.name), _color(tag));
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final all = ref.watch(tagsForCurrentLedgerProvider).unwrapPrevious();
-    final recent =
-        ref.watch(recentTagsForCurrentLedgerProvider).unwrapPrevious();
+    final ledgerId = ref.watch(currentLedgerIdProvider);
+    ref.listen<int>(currentLedgerIdProvider, (prev, next) {
+      if (prev != next) {
+        _loadedLedgerId = null;
+      }
+    });
+    final rawAll = ref.watch(tagsForCurrentLedgerProvider);
+    final rawRecent = ref.watch(recentTagsForCurrentLedgerProvider);
+    if (!rawAll.isLoading && rawAll.asData != null) {
+      _loadedLedgerId = ledgerId;
+    }
+    // Same-ledger refresh keeps the visible tag list without flashing a spinner.
+    // Across a ledger switch (including opening mid-reload), fail closed with
+    // unwrapPrevious so personal tags never leak into a shared Editor ledger.
+    final sameLedgerLoaded = _loadedLedgerId == ledgerId;
+    final all = sameLedgerLoaded ? rawAll : rawAll.unwrapPrevious();
+    final recent = sameLedgerLoaded ? rawRecent : rawRecent.unwrapPrevious();
     final canCreate = ref.watch(canCreateTagForCurrentLedgerProvider);
     final visible = all.valueOrNull?.map((tag) => tag.id).toSet();
     Widget? placeholder;
-    if (all.isLoading) {
+    if (all.isLoading && !all.hasValue) {
       placeholder = const Center(
           child: Padding(
               padding: EdgeInsets.all(24), child: CircularProgressIndicator()));
@@ -74,6 +92,12 @@ class _TagSelectorState extends ConsumerState<TagSelector> {
                       MediaQuery.viewInsetsOf(context).bottom <
                   500,
               tags: (all.valueOrNull ?? <Tag>[]).map(_model).toList(),
+              pinned: (all.valueOrNull ?? <Tag>[])
+                  .where((tag) => ProjectTags.isProject(tag.name))
+                  .map(_model)
+                  .toList(),
+              pinnedLabel: l10n.projectTitle,
+              pinnedExclusive: true,
               recent: (recent.valueOrNull ?? <Tag>[])
                   .where((tag) => visible?.contains(tag.id) == true)
                   .map(_model)

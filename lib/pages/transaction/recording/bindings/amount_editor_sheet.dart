@@ -7,10 +7,10 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:beecount_ui/beecount_ui.dart';
 import 'package:beecount_business_ui/beecount_business_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:decimal/decimal.dart';
 import 'package:flutter_cloud_sync/flutter_cloud_sync.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:beecount/pages/shared/pickers/wheel_date_picker.dart';
+import 'recording_amount_calculator.dart';
 import 'recording_category_section.dart';
 import '../../../../data/db.dart';
 import '../../../../providers/shared_ledger_providers.dart';
@@ -25,7 +25,11 @@ import '../../../../utils/currencies.dart';
 import '../../../../utils/account_type_utils.dart';
 import '../../../../data/repositories/local/local_repository.dart';
 import '../../../../utils/shared_ledger_picker_filter.dart';
+import '../../../../services/project/project_tags.dart';
+import '../../../../services/project/last_project_store.dart';
+import '../../../project/project_picker_sheet.dart';
 import '../../../tag/widgets/tag_selector.dart';
+import '../../../tag/detail/bindings/tag_detail.dart' show tagDetailColor;
 import 'note_picker_dialog.dart';
 import '../../../shared/selectors/account_selector.dart';
 import '../../../shared/selectors/currency_picker_sheet.dart';
@@ -270,6 +274,7 @@ class AmountEditorSheet extends ConsumerStatefulWidget {
   final String? initialNote;
   final int? initialAccountId;
   final List<int>? initialTagIds; // 初始标签ID列表
+  final List<File>? initialPendingAttachments; // 新建交易时预填的待保存附件（如 AI 任务暂存原图）
   final bool showAccountPicker; // 是否显示账户选择
   final bool allowContinueAdding; // 双击完成后回到分类选择继续新建
   final FutureOr<void> Function(AmountEditorResult) onSubmit;
@@ -281,6 +286,12 @@ class AmountEditorSheet extends ConsumerStatefulWidget {
   final bool canSubmit;
   final bool externalDraftChanged;
   final Future<void> Function(int ledgerId)? onLedgerChanged;
+  /// 「放弃本次记账」确认后的回调，由外层表单提供：把草稿恢复到初始状态。
+  ///
+  /// 记账/转账页是底部 tab 里的**常驻页**，不在路由栈里。确认放弃时如果直接
+  /// `Navigator.pop()`，弹掉的是主壳根路由 → 整屏黑掉。所以内嵌场景必须走
+  /// 这个回调清表单，而不是 pop。
+  final VoidCallback? onDiscardDraft;
   final int ledgerId;
   final int? editingTransactionId; // 编辑模式时的交易ID，用于显示已有附件
   final String transactionKind; // 'expense' / 'income' / 'transfer'，决定标记开关可见性
@@ -295,6 +306,10 @@ class AmountEditorSheet extends ConsumerStatefulWidget {
   final String? fixedCurrencyCode;
   final String? blockedSubmitLabel;
 
+  /// 定制:内嵌记账页(底部 tab)专用。开启后备注行默认折叠、键盘行高与间距
+  /// 各收一点,把约 60px 还给分类区,才能稳定显示两排分类。
+  final bool denseLayout;
+
   const AmountEditorSheet({
     super.key,
     required this.categoryName,
@@ -305,6 +320,7 @@ class AmountEditorSheet extends ConsumerStatefulWidget {
     this.initialNote,
     this.initialAccountId,
     this.initialTagIds,
+    this.initialPendingAttachments,
     this.showAccountPicker = false,
     this.allowContinueAdding = false,
     required this.onSubmit,
@@ -314,6 +330,7 @@ class AmountEditorSheet extends ConsumerStatefulWidget {
     this.moreCategoriesFallback,
     this.canSubmit = true,
     this.externalDraftChanged = false,
+    this.onDiscardDraft,
     this.onLedgerChanged,
     required this.ledgerId,
     this.editingTransactionId,
@@ -324,6 +341,7 @@ class AmountEditorSheet extends ConsumerStatefulWidget {
     this.initialNativeAmount,
     this.fixedCurrencyCode,
     this.blockedSubmitLabel,
+    this.denseLayout = false,
   });
 
   @override
@@ -331,7 +349,7 @@ class AmountEditorSheet extends ConsumerStatefulWidget {
 }
 
 class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
-  late String _amountStr;
+  late final RecordingAmountCalculator _calc;
   late DateTime _date;
   int? _selectedAccountId;
   bool _accountChoiceTouched = false;
@@ -342,9 +360,9 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
   // and historical values need protection even before they have been edited.
   bool get hasContentToDiscard =>
       _hasCardDraft ||
-      (double.tryParse(_amountStr) ?? 0) != 0 ||
+      _calc.effectiveTotal != 0 ||
       _noteCtrl.text.trim().isNotEmpty ||
-      _selectedTagIds.isNotEmpty ||
+      _hasTagChanges ||
       _excludeFromStats ||
       _excludeFromBudget;
 
@@ -361,9 +379,6 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
   }
 
   final TextEditingController _noteCtrl = TextEditingController();
-  // 运算缓存：支持简单 + / - 键入累计
-  double _acc = 0;
-  String? _op; // 最近一次运算符，null 表示尚未进入运算模式
   // 两个运算符键各自独立的模式(false=加/减,true=乘/除),长按各自切换,互不影响。
   bool _mulKey1 = false; // 键1:+ ↔ ×
   bool _mulKey2 = false; // 键2:− ↔ ÷
@@ -374,7 +389,6 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
   // 备注框焦点节点
   final FocusNode _noteFocusNode = FocusNode();
   bool _noteFieldHasFocus = false;
-  bool _cardNoteExpanded = false;
 
   // 防重复提交标志
   bool _isSubmitting = false;
@@ -383,6 +397,14 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
 
   // 已选标签ID列表
   late List<int> _selectedTagIds;
+
+  /// 标签「基线」：进入编辑器时本来就在的标签 + 自动预填的上次项目。
+  /// 用户没动过标签时，[hasContentToDiscard] 不应因为预填而报有草稿。
+  late Set<int> _tagBaseline;
+
+  bool get _hasTagChanges =>
+      _selectedTagIds.length != _tagBaseline.length ||
+      !_selectedTagIds.toSet().containsAll(_tagBaseline);
 
   // 待上传的附件列表（新建交易时）
   List<File> _pendingAttachments = [];
@@ -407,6 +429,9 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
     _excludeFromBudget = widget.initialExcludeFromBudget;
     _selectedAccountId = widget.initialAccountId;
     _selectedTagIds = List.from(widget.initialTagIds ?? []);
+    _tagBaseline = {..._selectedTagIds};
+    _pendingAttachments =
+        List<File>.from(widget.initialPendingAttachments ?? const []);
     _pickedCurrency = widget.initialCurrencyCode?.toUpperCase();
     // 编辑外币交易:汇率行初值 = 该笔隐含汇率(nativeAmount / amount),
     // 只改备注/分类时折算基准不漂移(01 §4.2)。
@@ -422,13 +447,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
       _loadAccountCurrency(widget.initialAccountId!);
     }
     // 保留原始小数（最多两位），避免编辑已有记录时小数被截断为整数
-    final init = widget.initialAmount ?? 0;
-    final s = init.toStringAsFixed(2);
-    // 去除多余 0 和结尾的小数点
-    final trimmed = s.contains('.')
-        ? s.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '')
-        : s;
-    _amountStr = trimmed.isEmpty ? '0' : trimmed;
+    _calc = RecordingAmountCalculator(initialAmount: widget.initialAmount);
     _noteCtrl.text = widget.initialNote ?? '';
 
     // 监听焦点变化
@@ -440,7 +459,52 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
 
     // 加载最近使用的备注
     _loadRecentNotes();
+    // 新建账单时带上「这个账本上次用的项目」（编辑已有账单不预填）
+    unawaited(_restoreLastProject());
   }
+
+  /// 从偏好里取出上次用的项目，确认它仍在本账本可见标签里才并入选中集。
+  ///
+  /// 只在「新建 + 当前没有任何预置标签」时生效：编辑已有账单、复制账单、
+  /// 或其他入口显式带了 initialTagIds 时都不应被本地偏好覆盖。
+  Future<void> _restoreLastProject() async {
+    if (widget.editingTransactionId != null) return;
+    if (_selectedTagIds.isNotEmpty) return;
+    try {
+      final saved = await LastProjectStore.read(widget.ledgerId);
+      if (saved == null || !mounted || _selectedTagIds.isNotEmpty) return;
+      final all = await ref.read(tagsForCurrentLedgerProvider.future);
+      if (!mounted) return;
+      final match = _findProject(all, ids: {saved});
+      if (match == null) return;
+      setState(() {
+        _selectedTagIds = [..._selectedTagIds, match.id];
+        // 预填不算用户改动，否则一进记账页就处于「有草稿」状态。
+        _tagBaseline = {..._tagBaseline, match.id};
+      });
+    } catch (_) {
+      // 预填只是锦上添花，读失败不影响记账。
+    }
+  }
+
+  /// 在标签集合里找「已选中的那个项目」。项目单选，命中第一个即可。
+  Tag? _findProject(List<Tag> all, {Set<int>? ids}) {
+    for (final tag in all) {
+      if (!ProjectTags.isProject(tag.name)) continue;
+      if (ids != null ? ids.contains(tag.id) : _selectedTagIds.contains(tag.id)) {
+        return tag;
+      }
+    }
+    return null;
+  }
+
+  /// 记下这次保存用的项目，下一次新建账单自动带出。
+  ///
+  /// 必须在调用 `onSubmit` **之前**算好 id：宿主保存后会重建编辑器
+  /// （「保存并再记一笔」换 GlobalKey），那时本 State 已 dispose，
+  /// 再读 `_selectedTagIds` 会拿到被清空的值。
+  Future<void> _rememberProject(int? projectId) =>
+      LastProjectStore.write(widget.ledgerId, projectId);
 
   @override
   void dispose() {
@@ -674,7 +738,8 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
 
   /// 折算预览(仅外币时出现,金额下方右对齐一行,反馈9):`≈ 86.40 CNY`。
   /// 汇率数字不展示(自动拉取内部使用);获取失败时本行变错误提示,可点手填(L8)。
-  Widget _buildCurrencySection(BuildContext context) {
+  Widget _buildCurrencySection(BuildContext context,
+      {bool compactInline = false}) {
     if (widget.transactionKind == 'transfer' && !widget.cardLayout) {
       return const SizedBox.shrink();
     }
@@ -692,20 +757,26 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
         if (mounted) _maybeAutoFetchRate();
       });
     }
-    final current = double.tryParse(_amountStr) ?? 0.0;
-    final amount = _op == null ? current : _compute(_acc, _op!, current).abs();
-    final preview = (rate != null && rate > 0) ? (amount * rate) : null;
+    final amount = _calc.effectiveTotal.abs();
+    final preview =
+        (rate != null && rate > 0 && amount.isFinite) ? (amount * rate) : null;
     final rateMissing = rate == null && !_fetchingRate;
 
     if (widget.cardLayout) {
       return RecordingConversionSummary(
           key: const ValueKey('recording-conversion'),
-          label: l10n.v4RecordingConvertedLabel(ledgerBase),
+          label:
+              compactInline ? '' : l10n.v4RecordingConvertedLabel(ledgerBase),
           value: preview != null
-              ? '≈ ${getCurrencySymbol(ledgerBase)}${preview.toStringAsFixed(2)}'
+              ? (compactInline
+                  ? l10n.txConvertedPreview(
+                      preview.toStringAsFixed(2), ledgerBase)
+                  : '≈ ${getCurrencySymbol(ledgerBase)}${preview.toStringAsFixed(2)}')
               : _fetchingRate
                   ? '…'
-                  : l10n.txRateMissingHint,
+                  : (compactInline
+                      ? '${l10n.txRateLabel} $ledgerBase'
+                      : l10n.txRateMissingHint),
           isError: rateMissing,
           onTap: _editRate);
     }
@@ -720,35 +791,22 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
         onTap: rateMissing ? _editRate : null);
   }
 
+  String? _recordedAmountHint(double total) {
+    if (!total.isFinite || total == 0) return null;
+    if (total > 0 && !_calc.recordedAmountDiffersFromInput) return null;
+    final symbol = getDistinctCurrencySymbol(_txCurrency());
+    final amount = RecordingAmountCalculator.formatRecordedAmount(total);
+    return AppLocalizations.of(context)
+        .v4RecordingActualAmount('$symbol$amount');
+  }
+
   void _append(String s) {
-    setState(() {
-      if (s == '.') {
-        if (_amountStr.contains('.')) return;
-      }
-      // 限制两位小数
-      if (_amountStr.contains('.')) {
-        final dot = _amountStr.indexOf('.');
-        final decimals = _amountStr.length - dot - 1;
-        if (s != '.' && decimals >= 2) return;
-      }
-      // 去除前导 0
-      if (_amountStr == '0' && s != '.') {
-        _amountStr = s;
-      } else if (_amountStr == '-0' && s != '.') {
-        _amountStr = '-$s';
-      } else {
-        _amountStr += s;
-      }
-    });
+    setState(() => _calc.append(s));
     SystemSound.play(SystemSoundType.click);
   }
 
   void _backspace() {
-    setState(() {
-      if (_amountStr.isEmpty) return;
-      _amountStr = _amountStr.substring(0, _amountStr.length - 1);
-      if (_amountStr.isEmpty) _amountStr = '0';
-    });
+    setState(() => _calc.backspace());
     SystemSound.play(SystemSoundType.click);
   }
 
@@ -760,8 +818,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
       return;
     }
 
-    final current = double.tryParse(_amountStr) ?? 0.0;
-    final total = _op == null ? current : _compute(_acc, _op!, current);
+    final total = _calc.effectiveTotal;
     if (!total.isFinite || total.abs() <= 0) return;
 
     setState(() => _isSubmitting = true);
@@ -793,6 +850,11 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
 
     HapticFeedback.lightImpact();
     SystemSound.play(SystemSoundType.click);
+    // 保存前先定住项目归属，成功后用于「下次自动带出」。
+    final rememberedProjectId =
+        _findProject(ref.read(tagsForCurrentLedgerProvider).valueOrNull ??
+                const <Tag>[])
+            ?.id;
     try {
       await widget.onSubmit((
         amount: total.abs(), // 始终正数
@@ -809,6 +871,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
         currencyCode: txCurrency,
         nativeAmount: nativeAmount,
       ));
+      unawaited(_rememberProject(rememberedProjectId));
     } catch (_) {
       if (mounted) {
         showBeeToast(
@@ -855,47 +918,6 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
     }
   }
 
-  /// 用 Decimal 精确运算(避免浮点漂移,如 0.1+0.2),左到右无运算符优先级,
-  /// 除零保护;结果四舍五入到最多两位小数(金额精度)。
-  double _compute(double a, String op, double b) {
-    final da = Decimal.parse(a.toStringAsFixed(2));
-    final db = Decimal.parse(b.toStringAsFixed(2));
-    final Decimal r;
-    switch (op) {
-      case '+':
-        r = da + db;
-        break;
-      case '-':
-        r = da - db;
-        break;
-      case '×':
-        r = da * db;
-        break;
-      case '÷':
-        if (db == Decimal.zero) return a; // 除零保护:保持被除数不变
-        r = (da.toRational() / db.toRational())
-            .toDecimal(scaleOnInfinitePrecision: 12);
-        break;
-      default:
-        return b;
-    }
-    return r.round(scale: 2).toDouble();
-  }
-
-  /// 运算符显示字形(减号用真减号 −,而非连字符 -)。
-  String _opGlyph(String op) {
-    switch (op) {
-      case '-':
-        return '−';
-      case '×':
-        return '×';
-      case '÷':
-        return '÷';
-      default:
-        return '+';
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final keyboardHeight = MediaQuery.of(context).viewInsets.bottom;
@@ -904,37 +926,16 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
     final extraPadding =
         (_noteFieldHasFocus && keyboardHeight > 0) ? 100.0 : 0.0;
 
-    double parsed() => double.tryParse(_amountStr) ?? 0.0;
-
     void applyOp(String op) {
-      final cur = parsed();
-      if (_op == null) {
-        // 首次点击运算符，将当前值存入累加器
-        _acc = cur;
-      } else {
-        // 左到右:先把上一个运算符算掉
-        _acc = _compute(_acc, _op!, cur);
-      }
-      _op = op;
-      _amountStr = '0';
+      _calc.applyOperator(op);
       HapticFeedback.selectionClick();
       SystemSound.play(SystemSoundType.click);
       setState(() {});
     }
 
-    // 计算等号：完成当前运算，将结果存入 _amountStr，清空运算状态
+    // 计算等号：完成当前运算，将结果存入输入串，清空运算状态
     void applyEquals() {
-      if (_op == null) return; // 没有运算符，不执行
-      final cur = parsed();
-      final total = _compute(_acc, _op!, cur);
-      // 格式化结果
-      final s = total.abs().toStringAsFixed(2);
-      final trimmed = s.contains('.')
-          ? s.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '')
-          : s;
-      _amountStr = trimmed.isEmpty ? '0' : trimmed;
-      _acc = 0;
-      _op = null;
+      if (!_calc.applyEquals()) return; // 没有运算符，不执行
       HapticFeedback.selectionClick();
       SystemSound.play(SystemSoundType.click);
       setState(() {});
@@ -964,23 +965,18 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             RecordingLegacyAmount(
-                amount: _amountStr,
+                amount: _calc.legacyAmountText,
                 currency: _buildCurrencyChip(context),
                 authors: widget.editingTransactionId == null
                     ? null
                     : _TxAuthorAvatars(
                         editingTransactionId: widget.editingTransactionId!),
-                accumulated: _acc
-                    .abs()
-                    .toStringAsFixed(2)
-                    .replaceFirst(RegExp(r'\.?0+$'), ''),
-                operator: _op == null ? null : _opGlyph(_op!),
-                result: _op == null
-                    ? null
-                    : _compute(_acc, _op!, parsed())
-                        .abs()
-                        .toStringAsFixed(2)
-                        .replaceFirst(RegExp(r'\.?0+$'), ''),
+                accumulated: _calc.legacyAccumulatedText,
+                operator: _calc.hasOperator
+                    ? RecordingAmountCalculator.operatorGlyph(_calc.operator!)
+                    : null,
+                result: _calc.legacyResultText,
+                recordedAmountHint: _recordedAmountHint(_calc.effectiveTotal),
                 conversion: _buildCurrencySection(context)),
             const SizedBox(height: 10),
             RecordingNoteField(
@@ -1024,8 +1020,8 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
                         ledgerId: widget.ledgerId,
                         // 币种优先联动:账户列表只显示当前所选币种的账户
                         filterCurrency: _txCurrency(),
-                        // 账户隐藏(#240)E1 钉住:该笔交易本来挂的账户(编辑
-                        // 态)若已被隐藏,选择器补回并打灰标,可原样保存。
+                        // 无条件钉住预填账户:同时覆盖历史隐藏账户(#240 E1)与 #757 AI 任务中心
+                        // 待确认草稿预选的非日常账户(deposit/investment/loan 等,即使新建态)。
                         pinnedAccountId: widget.initialAccountId,
                         onAccountSelected: (accountId) {
                           setState(() {
@@ -1063,15 +1059,17 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
                 },
                 dateLabel: fmtDate(_date),
                 timeLabel: showTime ? fmtTime(_date) : null,
-                calculating: _op != null,
+                calculating: _calc.hasOperator,
                 saving: _isSubmitting,
-                enabled: (_op != null || parsed().abs() > 0) && !_isSubmitting,
+                enabled:
+                    (_calc.hasOperator || _calc.currentInputValue.abs() > 0) &&
+                        !_isSubmitting,
                 continueAdding: widget.allowContinueAdding,
                 finishLabel: AppLocalizations.of(context).commonFinish,
                 doubleTapLabel:
                     AppLocalizations.of(context).transactionDoubleTapHint,
                 onFinish: () {
-                  if (_op != null) {
+                  if (_calc.hasOperator) {
                     applyEquals();
                     return;
                   }
@@ -1099,8 +1097,8 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
 
   bool get _hasCardDraft =>
       widget.externalDraftChanged ||
-      _op != null ||
-      (double.tryParse(_amountStr) ?? 0) != (widget.initialAmount ?? 0) ||
+      _calc.hasOperator ||
+      _calc.currentInputValue != (widget.initialAmount ?? 0) ||
       _noteCtrl.text != (widget.initialNote ?? '') ||
       _selectedAccountId != widget.initialAccountId ||
       _pickedCurrency != widget.initialCurrencyCode?.toUpperCase() ||
@@ -1108,8 +1106,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
       _pendingAttachments.isNotEmpty ||
       _excludeFromStats != widget.initialExcludeFromStats ||
       _excludeFromBudget != widget.initialExcludeFromBudget ||
-      _selectedTagIds.length != (widget.initialTagIds?.length ?? 0) ||
-      !_selectedTagIds.toSet().containsAll(widget.initialTagIds ?? []);
+      _hasTagChanges;
 
   Future<void> _confirmCardDiscard() async {
     if (_isSubmitting || _discardConfirmed) return;
@@ -1135,16 +1132,20 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
               ],
             ));
     if (discard != true || !mounted) return;
+    // 内嵌在底部 tab 时（ModalRoute.isFirst）记账页不是 push 出来的路由：
+    // 这里 pop 会把主壳路由一起弹掉 → 黑屏。改为清空草稿并回到明细页，
+    // 与「保存完成后回明细」保持一致。
+    final route = ModalRoute.of(context);
+    if (route?.isFirst ?? false) {
+      widget.onDiscardDraft?.call();
+      return;
+    }
     setState(() => _discardConfirmed = true);
     await WidgetsBinding.instance.endOfFrame;
     if (mounted) Navigator.of(context).pop();
   }
 
-  void _clearCardAmount() => setState(() {
-        _amountStr = '0';
-        _acc = 0;
-        _op = null;
-      });
+  void _clearCardAmount() => setState(_calc.clear);
 
   Future<void> showRecordingOptions() =>
       _showFlagsDialog(showCategoryColumns: true);
@@ -1161,6 +1162,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
               selectedAccountId: _selectedAccountId,
               ledgerId: widget.ledgerId,
               filterCurrency: _txCurrency(),
+              // 无条件钉住预填账户:同时覆盖编辑态与 #757 AI 待确认草稿。
               pinnedAccountId: widget.initialAccountId,
               onAccountSelected: (id) {
                 setState(() {
@@ -1197,6 +1199,75 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
     if (result != null && mounted) setState(() => _selectedTagIds = result);
   }
 
+  /// 项目 chip：单选，点开只弹项目列表（不进标签弹层）。
+  Future<void> _pickProject() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final all = ref.read(tagsForCurrentLedgerProvider).valueOrNull ?? <Tag>[];
+    final res = await ProjectPickerSheet.show(context,
+        ledgerId: widget.ledgerId, selectedTagId: _findProject(all)?.id);
+    if (res == null || !mounted) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _selectedTagIds = [
+        for (final id in _selectedTagIds)
+          if (_findProject(all, ids: {id}) == null) id,
+        if (res.tagId != null) res.tagId!,
+      ];
+    });
+  }
+
+  /// 详情行里的项目 chip：未选是虚线「+ 项目」，选中是带颜色的项目名。
+  /// 宽度上限压得很小（<=88），否则会把这行里的标签挤没。
+  Widget _buildProjectChip(
+      BuildContext context, AppLocalizations l10n, Tag? project, bool narrow) {
+    final theme = Theme.of(context);
+    final tag = project;
+    final selected = tag != null;
+    final color = tag == null
+        ? theme.hintColor
+        : tagDetailColor(tag.color, theme.colorScheme.primary);
+    final name = tag == null ? '' : ProjectTags.displayName(tag.name);
+    return InkWell(
+        key: const ValueKey('recording-project'),
+        borderRadius: BorderRadius.circular(9),
+        onTap: _pickProject,
+        child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: narrow ? 70 : 88),
+            child: Container(
+                padding: EdgeInsets.symmetric(
+                    horizontal: narrow ? 5 : 6, vertical: 3),
+                decoration: BoxDecoration(
+                    color: selected ? color.withValues(alpha: .14) : null,
+                    border: Border.all(
+                        color: color.withValues(alpha: selected ? .55 : .45),
+                        width: .8),
+                    borderRadius: BorderRadius.circular(9)),
+                // 极窄屏（<=340dp）只留一个圆点/加号，否则这一行的
+                // 账户名和标签会被挤成省略号。
+                child: narrow
+                    ? Icon(selected ? Icons.circle : Icons.add,
+                        size: selected ? 8 : 13, color: color)
+                    : Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(selected ? Icons.circle : Icons.add,
+                            size: selected ? 7 : 12, color: color),
+                        const SizedBox(width: 3),
+                        Flexible(
+                            child: Text(
+                                selected ? name : l10n.projectTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 11,
+                                    height: 1.1,
+                                    fontWeight: selected
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color: selected
+                                        ? theme.colorScheme.onSurface
+                                        : theme.hintColor)))
+                      ]))));
+  }
+
   Future<void> _pickCardLedger() async {
     if (widget.onLedgerChanged == null) return;
     FocusManager.instance.primaryFocus?.unfocus();
@@ -1208,6 +1279,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
         height: MediaQuery.sizeOf(context).height * .55,
         child: Consumer(
             builder: (context, ref, _) => ref.watch(ledgersStreamProvider).when(
+                  skipLoadingOnReload: true,
                   loading: () =>
                       const Center(child: CircularProgressIndicator()),
                   error: (_, __) => Center(child: Text(l10n.commonFailed)),
@@ -1253,8 +1325,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
   Widget _buildCardLayout(BuildContext context, ValueChanged<String> applyOp,
       VoidCallback applyEquals) {
     final l10n = AppLocalizations.of(context);
-    final current = double.tryParse(_amountStr) ?? 0;
-    final total = _op == null ? current : _compute(_acc, _op!, current);
+    final total = _calc.effectiveTotal;
     final valid = widget.canSubmit &&
         total.isFinite &&
         total.abs() > 0 &&
@@ -1266,10 +1337,16 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
     final account = _selectedAccountId == null
         ? null
         : ref.watch(_recordingAccountProvider(_selectedAccountId!)).valueOrNull;
-    final tags =
-        (ref.watch(tagsForCurrentLedgerProvider).valueOrNull ?? <Tag>[])
-            .where((tag) => _selectedTagIds.contains(tag.id))
-            .toList();
+    // 项目（带 ◆ 前缀的标签）从标签摘要里剥出来，单独占一个 chip，
+    // 避免同一行里既显示项目又显示标签导致重复。
+    final allTags =
+        ref.watch(tagsForCurrentLedgerProvider).valueOrNull ?? <Tag>[];
+    final tags = allTags
+        .where((tag) =>
+            _selectedTagIds.contains(tag.id) &&
+            !ProjectTags.isProject(tag.name))
+        .toList();
+    final projectTag = _findProject(allTags);
     final savedAttachments = widget.editingTransactionId == null
         ? <TransactionAttachment>[]
         : ref
@@ -1279,9 +1356,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
             <TransactionAttachment>[];
     final attachmentCount =
         savedAttachments.length + _pendingAttachments.length;
-    final amount = _op == null
-        ? (_amountStr.contains('.') ? _amountStr : current.toStringAsFixed(2))
-        : '${_acc.toStringAsFixed(2)} ${_opGlyph(_op!)} $_amountStr';
+    final amount = _calc.cardDisplayText;
     Widget meta(String key, String icon, String label, VoidCallback onTap,
             {Widget? child}) =>
         RecordingMetaControl(
@@ -1297,44 +1372,40 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
     final compact = MediaQuery.sizeOf(context).height -
             MediaQuery.viewPaddingOf(context).vertical <
         720;
-    final amountCard = RecordingAmountCard(
-        compact: compact,
-        currency: _buildCurrencyChip(context),
-        symbol:
-            _txCurrency() == 'USD' ? 'US\$' : getCurrencySymbol(_txCurrency()),
-        ledger: RecordingLedgerControl(
-            key: const ValueKey('recording-ledger'),
-            name: ledger?.name ?? '',
-            onTap: widget.onLedgerChanged == null ? null : _pickCardLedger),
-        amount: amount,
-        hint: _op == null
-            ? l10n.v4RecordingCalculationHint
-            : '= ${total.abs().toStringAsFixed(2)}',
-        conversion: _txCurrency() == ref.watch(currentLedgerCurrencyProvider)
-            ? null
-            : _buildCurrencySection(context));
-    final noteExpanded = !compact || _cardNoteExpanded;
     final narrow = MediaQuery.sizeOf(context).width <= 340;
     final dateLabel =
         '${narrow ? '${_date.month}.${_date.day.toString().padLeft(2, '0')}' : DateFormat.MMMd(l10n.localeName).format(_date)}${ref.watch(showTransactionTimeProvider) ? ' ${_date.hour.toString().padLeft(2, '0')}:${_date.minute.toString().padLeft(2, '0')}' : ''}';
+    // 定制：日期挪到金额卡第一行「币种」右侧，与运算提示行分开——运算时
+    // 那行会变成「= 合计」，日期不跟它抢位置。紧凑布局第一行塞不下，
+    // 由 metadata 回退到详情卡，保证小屏也能改日期。
+    final dateWidget = InkWell(
+        key: const ValueKey('recording-date'),
+        onTap: _pickDate,
+        borderRadius: BorderRadius.circular(8),
+        child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: narrow ? 88 : 118),
+            child: SizedBox(
+                height: 26,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  BeeLineIcon('CalendarDays',
+                      size: 14, color: Theme.of(context).hintColor),
+                  const SizedBox(width: 4),
+                  Flexible(
+                      child: Text(dateLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: narrow ? 11 : 12,
+                              color: Theme.of(context).hintColor))),
+                ]))));
+    final recordedAmountHint = _recordedAmountHint(total);
+    final isForeign =
+        _txCurrency() != ref.watch(currentLedgerCurrencyProvider);
     Widget metadata(Widget? categoryAction) => RecordingDetailsCard(
           categoryAction: categoryAction,
-          noteExpanded: noteExpanded,
-          noteToggle: compact
-              ? RecordingNoteToggle(
-                  key: const ValueKey('recording-note-compact'),
-                  label: l10n.commonNoteHint,
-                  expanded: noteExpanded,
-                  onTap: () {
-                    if (noteExpanded) _noteFocusNode.unfocus();
-                    setState(() => _cardNoteExpanded = !noteExpanded);
-                    if (!noteExpanded) {
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted) _noteFocusNode.requestFocus();
-                      });
-                    }
-                  })
-              : null,
+          // 定制：备注行常驻（两排固定高度），点一下直接输入，不再有
+          // 「展开/收起」——展开会临时加高一行，把键盘上方挤爆出红黑条。
+          noteExpanded: true,
           note: RecordingNoteField(
               fieldKey: const ValueKey('recording-note'),
               focusNode: _noteFocusNode,
@@ -1360,17 +1431,19 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
                       ? null
                       : AccountTypeIcon(type: account.type, size: 18))
               : null,
-          date: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: narrow ? 83 : 115),
-              child: meta('recording-date', narrow ? '' : 'CalendarDays',
-                  dateLabel, _pickDate)),
+          // 定制：日期已挪到金额卡第一行；紧凑布局才回退到这里。
+          date: compact ? dateWidget : null,
+          // 定制：项目独立 chip（与标签分开，点它只选项目）。
+          // 转账没有项目归属语义，沿用上游做法不渲染。
+          project: widget.transactionKind == 'transfer'
+              ? null
+              : _buildProjectChip(context, l10n, projectTag, narrow),
           tags: Align(
               alignment: Alignment.centerRight,
-              widthFactor: noteExpanded ? null : 1,
               child: meta(
                   'recording-tags',
                   tags.isEmpty ? 'Tag' : '',
-                  compact && !noteExpanded ? '' : l10n.tagSelectTitle,
+                  l10n.tagSelectTitle,
                   _pickCardTags,
                   child: tags.isEmpty
                       ? null
@@ -1389,45 +1462,109 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
             builder: (context, action, child) => metadata(action == null
                 ? null
                 : RecordingMoreCategoriesButton(onPressed: action)));
+    // 记账/转账是主壳的常驻 tab（IndexedStack 保活，切走也不销毁）。只有
+    // 「这一刻它真的显示在屏幕上」才有资格拦截返回键 —— 否则用户在明细页右滑
+    // 或按后退，会莫名弹出记账页的「放弃本次记账？」。
+    //
+    // 判据用两条叠加，任一条成立都不会误拦：
+    //   1. TickerMode：主壳给每个 tab 包了 `TickerMode(enabled: i == idx)`，
+    //      非当前 tab 恒为 false；push 出来的独立页面恒为 true。
+    //   2. tab 索引兜底：万一日后有人拆掉 TickerMode 包装，索引判断还在。
+    final route = ModalRoute.of(context);
+    final tabIndex = ref.watch(bottomTabIndexProvider);
+    final interceptBack = TickerMode.of(context) &&
+        (route?.isFirst != true || tabIndex == kRecordingTabIndex);
+    final canPop = !interceptBack ||
+        (!_isSubmitting && (_discardConfirmed || !_hasCardDraft));
     return PopScope(
-      canPop: !_isSubmitting && (_discardConfirmed || !_hasCardDraft),
+      canPop: canPop,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) _confirmCardDiscard();
+        if (didPop) return;
+        // 关键：`canPop` 只决定「能不能 pop」，而一次返回一旦被任何 PopScope
+        // 拦下（这里是主壳的「再按一次退出应用」），**所有**注册的回调都会收到
+        // didPop=false。所以不能见到 !didPop 就弹窗，必须确认「这次拦截是本页
+        // 造成的」——即本页的 canPop 就是 false。否则用户只是按了一下返回退出
+        // 应用，明细页却跟着弹出「放弃本次记账？」。
+        if (!canPop) {
+          // 诊断用：确认「这次拦截确实是本页造成的」时，把上下文记下来。
+          debugPrint('[BCC] 放弃记账弹窗: isFirst=${route?.isFirst} tab=$tabIndex '
+              'ticker=${TickerMode.of(context)} draft=$_hasCardDraft');
+          _confirmCardDiscard();
+        }
       },
       child: AbsorbPointer(
         absorbing: _isSubmitting,
-        child: RecordingFrame(
-            amount: amountCard,
-            details: details,
-            category: widget.categorySection ?? const SizedBox.shrink(),
-            fitCategory: fallback != null,
-            authors: widget.editingTransactionId == null
-                ? null
-                : _TxAuthorAvatars(
-                    editingTransactionId: widget.editingTransactionId!),
-            compact: compact,
-            narrow: narrow,
-            transfer: widget.transactionKind == 'transfer',
-            keyboardVisible: editingText,
-            transparentDock: PageSkinBackdropScope.contains(context),
-            keypad: RecordingKeypad(
-                compact: compact,
-                onDigit: _append,
-                onOperator: applyOp,
-                onBackspace: _backspace,
-                onClear: _clearCardAmount,
-                deleteLabel: l10n.commonDelete),
-            actions: RecordingActions(
-                showSaveNext: widget.allowContinueAdding,
-                saveNextLabel: l10n.v4RecordingSaveNext,
-                onSaveNext: valid ? () => _submit(continueAdding: true) : null,
-                onEquals: applyEquals,
-                saving: _isSubmitting,
-                saveLabel: widget.canSubmit
-                    ? l10n.commonSave
-                    : widget.blockedSubmitLabel ??
-                        l10n.v4RecordingSelectCategory,
-                onSave: valid ? () => _submit(continueAdding: false) : null)),
+        child: LayoutBuilder(builder: (context, constraints) {
+          // 按当前剩余高度判断是否把「实际入账提示 + 折算」合并为一行，
+          // 同时覆盖系统键盘弹出与短屏场景（#708）。定制：备注行常驻，
+          // 阈值按备注展开的 464 算。
+          const mergeThreshold = 464.0;
+          final singleAuxiliaryRow = editingText ||
+              (compact &&
+                  constraints.hasBoundedHeight &&
+                  constraints.maxHeight < mergeThreshold);
+          final compactConversion =
+              singleAuxiliaryRow && recordedAmountHint != null && isForeign;
+          final amountCard = RecordingAmountCard(
+              compact: compact,
+              singleAuxiliaryRow: singleAuxiliaryRow,
+              trailing: compact ? null : dateWidget,
+              currency: _buildCurrencyChip(context),
+              symbol: _txCurrency() == 'USD'
+                  ? 'US\$'
+                  : getCurrencySymbol(_txCurrency()),
+              ledger: RecordingLedgerControl(
+                  key: const ValueKey('recording-ledger'),
+                  name: ledger?.name ?? '',
+                  onTap: widget.onLedgerChanged == null
+                      ? null
+                      : _pickCardLedger),
+              amount: amount,
+              recordedAmountHint: recordedAmountHint,
+              hint: !_calc.hasOperator || !total.isFinite
+                  ? l10n.v4RecordingCalculationHint
+                  : '= ${total.abs().toStringAsFixed(2)}',
+              conversion: isForeign
+                  ? _buildCurrencySection(context,
+                      compactInline: compactConversion)
+                  : null);
+          return RecordingFrame(
+              amount: amountCard,
+              details: details,
+              category: widget.categorySection ?? const SizedBox.shrink(),
+              fitCategory: fallback != null,
+              dense: widget.denseLayout,
+              authors: widget.editingTransactionId == null
+                  ? null
+                  : _TxAuthorAvatars(
+                      editingTransactionId: widget.editingTransactionId!),
+              compact: compact,
+              narrow: narrow,
+              transfer: widget.transactionKind == 'transfer',
+              keyboardVisible: editingText,
+              compactSpacing: recordedAmountHint != null,
+              transparentDock: PageSkinBackdropScope.contains(context),
+              keypad: RecordingKeypad(
+                  compact: compact,
+                  rowHeight: widget.denseLayout ? 40 : null,
+                  onDigit: _append,
+                  onOperator: applyOp,
+                  onBackspace: _backspace,
+                  onClear: _clearCardAmount,
+                  deleteLabel: l10n.commonDelete),
+              actions: RecordingActions(
+                  showSaveNext: widget.allowContinueAdding,
+                  saveNextLabel: l10n.v4RecordingSaveNext,
+                  onSaveNext:
+                      valid ? () => _submit(continueAdding: true) : null,
+                  onEquals: applyEquals,
+                  saving: _isSubmitting,
+                  saveLabel: widget.canSubmit
+                      ? l10n.commonSave
+                      : widget.blockedSubmitLabel ??
+                          l10n.v4RecordingSelectCategory,
+                  onSave: valid ? () => _submit(continueAdding: false) : null));
+        }),
       ),
     );
   }
@@ -1544,7 +1681,7 @@ class AmountEditorSheetState extends ConsumerState<AmountEditorSheet> {
     final parsed = hex == null
         ? null
         : int.tryParse(hex.length == 6 ? 'ff$hex' : hex, radix: 16);
-    return BeeTagData('${tag.id}', tag.name,
+    return BeeTagData('${tag.id}', ProjectTags.displayName(tag.name),
         parsed == null ? Theme.of(context).colorScheme.primary : Color(parsed));
   }
 

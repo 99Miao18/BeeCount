@@ -45,7 +45,7 @@ extension PosterTypeExtension on PosterType {
       case PosterType.ledgerSummary:
         return '分享你的账本统计';
       case PosterType.appPromo:
-        return '推荐蜜蜂记账给好友';
+        return '推荐99账本给好友';
       case PosterType.userProfile:
         return '分享你的记账档案';
     }
@@ -138,6 +138,9 @@ class MonthSummaryPosterData {
   /// 同比上月支出变化率 (-1.0 到 1.0,如 0.1 表示增长10%)
   final double? expenseChangeRate;
 
+  /// 自定义时间区间标题（非空时以自定义区间模式展示）
+  final String? customTitle;
+
   const MonthSummaryPosterData({
     required this.year,
     required this.month,
@@ -149,6 +152,7 @@ class MonthSummaryPosterData {
     required this.avgDailyExpense,
     required this.balance,
     this.expenseChangeRate,
+    this.customTitle,
   });
 }
 

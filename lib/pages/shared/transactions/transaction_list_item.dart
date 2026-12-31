@@ -6,11 +6,12 @@ import '../../../l10n/app_localizations.dart';
 import '../dialogs/app_dialogs.dart';
 import 'package:beecount_ui/beecount_ui.dart';
 import 'package:beecount_business_ui/beecount_business_ui.dart';
-import '../resources/bindings/recording_category_icon.dart';
+import '../resources/bindings/category_icon_badge.dart';
 import '../../../utils/currencies.dart';
 import '../../../providers/database_providers.dart';
 import '../../../providers/theme_providers.dart';
 import '../../../utils/format_money.dart';
+import '../../../services/project/project_tags.dart';
 import 'bindings/transaction_row_labels.dart';
 
 class TransactionListItem extends ConsumerWidget {
@@ -141,20 +142,20 @@ class TransactionListItem extends ConsumerWidget {
       converted: hasConversion
           ? '≈ ${getDistinctCurrencySymbol(base)}${formatMoneyCompact(nativeAmount!, trimZeros: false)}'
           : null,
-      icon: Container(
-          width: 34,
-          height: 34,
-          decoration: BoxDecoration(
-              color: BeeCardTheme.of(context).soft,
-              borderRadius: BorderRadius.circular(12)),
-          child: Center(
-              child: category == null
-                  ? Icon(icon,
-                      size: 19, color: Theme.of(context).colorScheme.onSurface)
-                  : RecordingCategoryIcon(
-                      category: category!,
-                      size: 19,
-                      color: Theme.of(context).colorScheme.onSurface))),
+      icon: category == null
+          ? Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                  color: BeeCardTheme.of(context).soft,
+                  borderRadius: BorderRadius.circular(12)),
+              child: Center(
+                  child: Icon(icon,
+                      size: 24, color: Theme.of(context).colorScheme.onSurface)))
+          : CategoryIconBadge(
+              category: category!,
+              extent: 34,
+              color: Theme.of(context).colorScheme.onSurface),
       kind: isTransfer
           ? BeeTransactionKind.transfer
           : isExpense
@@ -170,8 +171,8 @@ class TransactionListItem extends ConsumerWidget {
       selected: isSelectionMode ? isSelected : null,
       onSelected: (_) => onSelectionChanged?.call(),
       tags: (tags ?? [])
-          .map(
-              (t) => BeeTagData('${t.id}', t.name, _tagColor(t.color, context)))
+          .map((t) => BeeTagData(
+              '${t.id}', ProjectTags.displayName(t.name), _tagColor(t.color, context)))
           .toList(),
       onTagTap:
           onTagTap == null ? null : (t) => onTagTap!(int.parse(t.id), t.label),
@@ -182,8 +183,9 @@ class TransactionListItem extends ConsumerWidget {
               runSpacing: 8,
               children: (tags ?? [])
                   .map((t) => BeeTag(
-                      tag: BeeTagData(
-                          '${t.id}', t.name, _tagColor(t.color, context)),
+                      tag: BeeTagData('${t.id}',
+                          ProjectTags.displayName(t.name),
+                          _tagColor(t.color, context)),
                       onTap: onTagTap == null
                           ? null
                           : () {

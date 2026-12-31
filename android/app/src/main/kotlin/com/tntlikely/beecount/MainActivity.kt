@@ -25,6 +25,7 @@ class MainActivity: FlutterFragmentActivity() {
     private val SCREENSHOT_CHANNEL = "com.tntlikely.beecount/screenshot"
     private val LOGGER_CHANNEL = "com.beecount.logger"
     private val SHARE_CHANNEL = "com.tntlikely.beecount/share"
+    private val AI_TASK_BG_CHANNEL = "com.tntlikely.beecount/ai_task_bg"
 
     private var screenshotObserver: ScreenshotObserver? = null
 
@@ -162,26 +163,34 @@ class MainActivity: FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
-        android.util.Log.e("MainActivity", "==========================================")
-        android.util.Log.e("MainActivity", "configureFlutterEngine 被调用！！！")
-        android.util.Log.e("MainActivity", "==========================================")
-
         // 日志桥接的MethodChannel
         val loggerChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LOGGER_CHANNEL)
-        android.util.Log.e("MainActivity", "即将调用 LoggerPlugin.setup")
         LoggerPlugin.setup(loggerChannel)
-        android.util.Log.e("MainActivity", "LoggerPlugin.setup 调用完成")
 
-        // 测试日志
-        LoggerPlugin.info("MainActivity", "日志系统已初始化")
+        // AI 任务队列短时前台服务保活桥接
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, AI_TASK_BG_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "startOrUpdate" -> {
+                    val title = call.argument<String>("title") ?: "BeeCount"
+                    val body = call.argument<String>("body") ?: ""
+                    AiTaskForegroundService.startOrUpdate(applicationContext, title, body)
+                    result.success(null)
+                }
+                "stop" -> {
+                    AiTaskForegroundService.stop(applicationContext)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
 
-        // 延迟发送测试日志，确保 Flutter 端已就绪
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            LoggerPlugin.info("MainActivity", "延迟测试日志 - Flutter 端应该已就绪")
-            LoggerPlugin.debug("MainActivity", "这是一条 DEBUG 日志")
-            LoggerPlugin.warning("MainActivity", "这是一条 WARNING 日志")
-            LoggerPlugin.error("MainActivity", "这是一条 ERROR 日志")
-        }, 2000)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.beecount.device_time_zone")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "identifier" -> result.success(java.util.TimeZone.getDefault().id)
+                    else -> result.notImplemented()
+                }
+            }
 
         // 截图监听的MethodChannel
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SCREENSHOT_CHANNEL).setMethodCallHandler { call, result ->

@@ -1,11 +1,15 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:collection/collection.dart';
 
+import '../../ai/core/ai_extraction_context.dart';
 import '../../ai/core/bill_info.dart';
 import '../../data/db.dart';
 import '../../data/repositories/base_repository.dart';
+import '../../data/repositories/local/local_repository.dart';
 import '../../data/category_node.dart';
 import '../../l10n/app_localizations.dart';
+import '../../utils/account_type_utils.dart';
+import '../../utils/shared_ledger_picker_filter.dart';
 import '../data/tag_seed_service.dart';
 import '../system/logger_service.dart';
 import 'category_matcher.dart';
@@ -22,6 +26,40 @@ import 'category_matcher.dart';
 /// 依赖 Riverpod,后台自动记账也能复用同一条汇率预拉路径(A6)。
 typedef EnsureRate = Future<bool> Function(String currencyCode);
 
+/// 供任务中心待确认区使用的预匹配草稿结果（不写入 transactions 表，纯本地只读解析）。
+class ResolvedBillDraft {
+  const ResolvedBillDraft({
+    required this.bill,
+    required this.type,
+    required this.amount,
+    required this.currencyCode,
+    required this.happenedAt,
+    required this.note,
+    required this.ledgerId,
+    this.categoryId,
+    this.categoryName,
+    this.accountId,
+    this.accountName,
+    this.toAccountId,
+    this.toAccountName,
+    this.warnings = const [],
+  });
+
+  final BillInfo bill;
+  final String type;
+  final double amount;
+  final String currencyCode;
+  final DateTime happenedAt;
+  final String? note;
+  final int ledgerId;
+  final int? categoryId;
+  final String? categoryName;
+  final int? accountId;
+  final String? accountName;
+  final int? toAccountId;
+  final String? toAccountName;
+  final List<String> warnings;
+}
 class BillCreationService {
   static const _tag = 'BillCreation';
 
@@ -36,9 +74,11 @@ class BillCreationService {
   /// **保证 amount 非空且 abs > 0、time 非空**,内部无需再做兜底。
   ///
   /// 返回创建的交易 ID,失败(数据库异常)返回 null。
+  /// [sourceText] 可补充当前这一笔的子分类线索。
   Future<int?> createFromBill({
     required BillInfo bill,
     required int ledgerId,
+    String? sourceText,
     List<String>? billingTypes,
     List<String>? customTagNames,
     AppLocalizations? l10n,
@@ -55,29 +95,74 @@ class BillCreationService {
     logger.debug(_tag,
         '[类型判断] type=${bill.type?.name} amount=$amount → $transactionType');
 
-    // 2. 查询对应类型的所有可用分类
-    final categories = await _loadUsableCategories(transactionType);
+    // 2. 查询对应类型的所有分类（**只取本账本**：分类严格归属账本，
+    //    跨账本取数会让「投资账本里没有餐饮」的账单匹配到别的账本的餐饮，
+    //    落库后这笔账的分类就不在当前账本的分类树里了）。
+    //    #716 起一级、二级都可记账：forLedger 已按账本收敛（共享账本 Editor
+    //    走 Owner 镜像），这里只需再按收/支过滤。
+    final ledger = await repo.getLedgerById(ledgerId);
+    final categories = (await CategoryHierarchy.forLedger(repo, ledger))
+        .where((category) => category.kind == transactionType)
+        .toList();
 
     // 3. 匹配分类(AI 名称 → 完全匹配 → 模糊匹配 → 规则匹配 → 兜底"其他")
-    var categoryId =
-        await _matchCategory(bill.category, bill.note ?? '', categories);
+    //    定制：不再把「选哪个子类」抛回给对话；父级泛称先试子树匹配，失败就
+    //    直接落在父级本身（#716），只有整条匹配链都失败才落兜底/未分类。
+    // 3.0 分类序号：prompt 把当前账本的分类编了号，模型回 category_index 时
+    //     直接按同一份有序名单反查成名字，再走下面的匹配链。
+    //     这一步是"确定性引用"——不再依赖模型把「外出就餐」这种口语名一字不差
+    //     地吐出来（照 few-shot 回「咖啡」「餐饮」是之前落未分类的主因）。
+    var aiCategory = bill.category;
+    final index = bill.categoryIndex;
+    if (index != null && transactionType != 'transfer') {
+      try {
+        final names = await AiExtractionContext.namesFor(
+            repository: repo,
+            ledgerId: ledgerId,
+            type: transactionType);
+        final target = index - 1;
+        if (target >= 0 && target < names.length) {
+          aiCategory = names[target];
+          logger.debug(_tag,
+              '[分类匹配-序号] #$index → "$aiCategory"（候选 ${names.length} 项）');
+        } else {
+          logger.debug(_tag,
+              '[分类匹配-序号] #$index 越界（候选 ${names.length} 项），回退名字匹配');
+        }
+      } catch (e, st) {
+        logger.warning(_tag, '[分类匹配-序号] 反查失败，回退名字匹配', st);
+      }
+    }
+
+    var categoryId = _matchCategory(aiCategory, bill.note ?? '', categories,
+        sourceText: sourceText);
     if (categoryId == null && categories.isNotEmpty) {
       categoryId = _fallbackCategoryId(categories);
     }
+    final category = categories.firstWhereOrNull((c) => c.id == categoryId);
+    // Editor 在共享账本里只有 Owner 镜像分类（synthetic 负 id），不能写本地
+    // category_id，改为写 category_sync_id_override。
+    final sharedCategory = category != null && category.id < 0;
 
     // 3.5 账本本位币 + AI 给的币种(.docs/multi-currency-ai A1/A2)
     final ledgerBase = await _ledgerCurrency(ledgerId);
     final requestedCurrency = bill.currency?.trim().toUpperCase();
 
-    // 4. 匹配账户。**账户候选池按这笔的币种筛**(A3,与手动记账
-    //    AccountSelector.filterCurrency 同构):AI 给了币种就只在该币种的账户
-    //    里找;没给币种则全币种可选,由命中的账户反过来决定币种(L7)。
-    int? accountId;
-    int? toAccountId;
+    // 4. 匹配账户。先按当前账本上下文过滤候选池（加入的共享账本仅使用 Owner
+    //    共享镜像账户，绝不泄漏或写入 Editor 个人账户），再按这笔的币种筛(A3,
+    //    与手动记账 AccountSelector.filterCurrency 同构):AI 给了币种就只在该币种
+    //    的账户里找;没给币种则全币种可选,由命中的账户反过来决定币种(L7)。
+    final candidateAccounts = await _loadCandidateAccounts(ledger);
+    Account? matchedAccount;
+    Account? matchedToAccount;
     if (transactionType == 'transfer') {
       final source = bill.fromAccount ?? bill.account;
       if (source != null && source.trim().isNotEmpty) {
-        accountId = await _matchAccountByName(source, requestedCurrency);
+        matchedAccount = _matchAccountByName(
+          source,
+          requestedCurrency,
+          candidateAccounts,
+        );
       }
       if (bill.toAccount != null && bill.toAccount!.trim().isNotEmpty) {
         // **跨币种转账守卫**(.docs/multi-currency-ledger 01 §4.4):转入账户必须
@@ -89,21 +174,27 @@ class BillCreationService {
         // 于是「转出账户没匹配上 + AI 没给币种」时,转入账户可能是 USD 账户而
         // 这笔按 CNY 落库(下面 4.5 算出的 txCurrency=ledgerBase)—— 账户余额读
         // 的是原币 amount,800 会当成 800 美元加到 USD 账户上,余额直接错。
-        final fromCurrency = accountId == null
-            ? null
-            : (await repo.getAccount(accountId))?.currency.toUpperCase();
+        final fromCurrency = (matchedAccount?.currency.isNotEmpty ?? false)
+            ? matchedAccount!.currency.toUpperCase()
+            : null;
         final transferCurrency =
             fromCurrency ?? requestedCurrency ?? ledgerBase;
-        toAccountId =
-            await _matchAccountByName(bill.toAccount!, transferCurrency);
+        matchedToAccount = _matchAccountByName(
+          bill.toAccount!,
+          transferCurrency,
+          candidateAccounts,
+        );
       }
-      if (accountId != null && accountId == toAccountId) {
-        toAccountId = null;
+      if (matchedAccount != null &&
+          matchedToAccount != null &&
+          matchedAccount.id == matchedToAccount.id) {
+        matchedToAccount = null;
       }
     } else {
-      accountId = await _matchAccount(
+      matchedAccount = await _matchAccount(
         bill.account,
-        ledgerId,
+        ledger,
+        candidateAccounts: candidateAccounts,
         transactionType: transactionType,
         requestedCurrency: requestedCurrency,
         ledgerBase: ledgerBase,
@@ -112,7 +203,11 @@ class BillCreationService {
 
     // 4.5 定交易币种:命中账户 → 随账户(账户内不混币,L7/L12 的不变量);
     //     否则用 AI 给的;都没有 → 账本本位币。
-    final matchedAccount = accountId == null ? null : await repo.getAccount(accountId);
+    final sharedAccount = matchedAccount != null && matchedAccount.id < 0;
+    final sharedToAccount =
+        matchedToAccount != null && matchedToAccount.id < 0;
+    final accountId = matchedAccount?.id;
+    final toAccountId = matchedToAccount?.id;
     final accountCurrency = (matchedAccount?.currency.isNotEmpty ?? false)
         ? matchedAccount!.currency.toUpperCase()
         : null;
@@ -139,9 +234,13 @@ class BillCreationService {
       ledgerId: ledgerId,
       type: transactionType,
       amount: amount.abs(),
-      categoryId: categoryId,
-      accountId: accountId,
-      toAccountId: toAccountId,
+      categoryId: sharedCategory ? null : categoryId,
+      categorySyncIdOverride: sharedCategory ? category!.syncId : null,
+      accountId: sharedAccount ? null : accountId,
+      accountSyncIdOverride: sharedAccount ? matchedAccount!.syncId : null,
+      toAccountId: sharedToAccount ? null : toAccountId,
+      toAccountSyncIdOverride:
+          sharedToAccount ? matchedToAccount!.syncId : null,
       happenedAt: happenedAt,
       note: bill.note,
       currencyCode: txCurrency,
@@ -163,14 +262,8 @@ class BillCreationService {
     }
 
     // 7. 汇总日志
-    String? categoryName;
-    String? accountName;
-    if (categoryId != null) {
-      categoryName = categories.firstWhereOrNull((c) => c.id == categoryId)?.name;
-    }
-    if (accountId != null) {
-      accountName = (await repo.getAccount(accountId))?.name;
-    }
+    final categoryName = category?.name;
+    final accountName = matchedAccount?.name;
     final typeStr = transactionType == 'income'
         ? '收入'
         : (transactionType == 'transfer' ? '转账' : '支出');
@@ -189,16 +282,121 @@ class BillCreationService {
     return transactionId;
   }
 
-  /// 获取按类型过滤的可用分类(排除有子分类的父分类)。公开给业务复用。
-  Future<List<Category>> getCategoriesByType(String type) async {
-    final top = await repo.getTopLevelCategories(type);
-    final all = <Category>[...top];
-    for (final c in top) {
-      all.addAll(await repo.getSubCategories(c.id));
-    }
-    return all;
-  }
+  /// 仅按与 [createFromBill] 相同的匹配规则解析草稿字段并计算预警标签，不写入交易、不发起网络请求。
+  Future<ResolvedBillDraft?> resolveDraftForReview({
+    required BillInfo bill,
+    required int ledgerId,
+    String? sourceText,
+  }) async {
+    final amount = bill.amount;
+    if (amount == null || amount.abs() <= 0) return null;
 
+    final transactionType = _resolveType(bill);
+    final ledger = await repo.getLedgerById(ledgerId);
+    final categories = (await CategoryHierarchy.forLedger(repo, ledger))
+        .where((category) => category.kind == transactionType)
+        .toList();
+    final warnings = <String>[];
+
+    var categoryId = _matchCategory(
+      bill.category,
+      bill.note ?? '',
+      categories,
+      sourceText: sourceText,
+    );
+    var usedFallbackCategory = false;
+    if (categoryId == null && categories.isNotEmpty) {
+      categoryId = _fallbackCategoryId(categories);
+      usedFallbackCategory = true;
+    }
+    final categoryName = categoryId == null
+        ? null
+        : categories.firstWhereOrNull((c) => c.id == categoryId)?.name;
+    if (usedFallbackCategory) {
+      warnings.add('fallback_category');
+    }
+
+    final ledgerCurrency = ledger?.currency;
+    final ledgerBase = ledgerCurrency == null || ledgerCurrency.isEmpty
+        ? 'CNY'
+        : ledgerCurrency.toUpperCase();
+    final requestedCurrency = bill.currency?.trim().toUpperCase();
+
+    final candidateAccounts = await _loadCandidateAccounts(ledger);
+    int? accountId;
+    int? toAccountId;
+    if (transactionType == 'transfer') {
+      final source = bill.fromAccount ?? bill.account;
+      if (source != null && source.trim().isNotEmpty) {
+        accountId = _matchAccountByName(
+          source,
+          requestedCurrency,
+          candidateAccounts,
+        )?.id;
+      }
+      if (bill.toAccount != null && bill.toAccount!.trim().isNotEmpty) {
+        final fromCurrency = accountId == null
+            ? null
+            : (await repo.getAccount(accountId))?.currency.toUpperCase();
+        final transferCurrency =
+            fromCurrency ?? requestedCurrency ?? ledgerBase;
+        toAccountId = _matchAccountByName(
+          bill.toAccount!,
+          transferCurrency,
+          candidateAccounts,
+        )?.id;
+      }
+      if (accountId != null && accountId == toAccountId) {
+        toAccountId = null;
+      }
+    } else {
+      accountId = (await _matchAccount(
+        bill.account,
+        ledger,
+        candidateAccounts: candidateAccounts,
+        transactionType: transactionType,
+        requestedCurrency: requestedCurrency,
+        ledgerBase: ledgerBase,
+      ))?.id;
+    }
+
+    final matchedAccount =
+        accountId == null ? null : await repo.getAccount(accountId);
+    final matchedToAccount =
+        toAccountId == null ? null : await repo.getAccount(toAccountId);
+    final accountCurrency = (matchedAccount?.currency.isNotEmpty ?? false)
+        ? matchedAccount!.currency.toUpperCase()
+        : null;
+    final txCurrency = accountCurrency ?? requestedCurrency ?? ledgerBase;
+
+    final prefs = await SharedPreferences.getInstance();
+    final accountEnabled = prefs.getBool('account_feature_enabled') ?? true;
+    if (accountEnabled && accountId == null) {
+      warnings.add('missing_account');
+    }
+    if (txCurrency != ledgerBase &&
+        !await _hasLocalRate(ledgerBase, txCurrency)) {
+      warnings.add('missing_rate');
+    }
+
+    final happenedAt = bill.time ?? DateTime.now();
+    return ResolvedBillDraft(
+      bill: bill.copyWith(ledgerId: ledgerId),
+      type: transactionType,
+      amount: amount.abs(),
+      currencyCode: txCurrency,
+      happenedAt: happenedAt,
+      note: bill.note,
+      ledgerId: ledgerId,
+      categoryId: categoryId,
+      categoryName: categoryName,
+      accountId: accountId,
+      accountName: matchedAccount?.name,
+      toAccountId: toAccountId,
+      toAccountName: matchedToAccount?.name,
+      warnings: warnings,
+    );
+  }
   // ============================================================
   // 内部实现
   // ============================================================
@@ -219,31 +417,77 @@ class BillCreationService {
     return 'expense';
   }
 
-  Future<List<Category>> _loadUsableCategories(String type) async {
-    final top = await repo.getTopLevelCategories(type);
-    final all = <Category>[...top];
-    for (final c in top) {
-      all.addAll(await repo.getSubCategories(c.id));
-    }
-    return CategoryHierarchy.getUsableCategories(all);
-  }
-
   /// 按 AI 给的 category 名称匹配本地分类。完全匹配 → 模糊匹配 → 规则匹配。
-  Future<int?> _matchCategory(
+  ///
+  /// 定制账本的分类是「父 / 子」两层，#716 起两级都可直接记账。prompt 给的是
+  /// 「餐饮 / 买菜做饭」这种路径或一级名，所以这里要能剥掉父级；模型回父级
+  /// 泛称（「餐饮」）时优先进子树按备注挑子类，挑不出来就**落在父级本身**
+  /// （不再落未分类），只有 name 和规则都匹配不到才由上层决定未分类。
+  int? _matchCategory(
     String? aiCategoryName,
     String note,
-    List<Category> categories,
-  ) async {
+    List<Category> categories, {
+    String? sourceText,
+  }) {
     if (categories.isEmpty) return null;
 
     if (aiCategoryName != null && aiCategoryName.isNotEmpty) {
-      // 完全匹配
-      final exact =
-          categories.firstWhereOrNull((c) => c.name == aiCategoryName);
-      if (exact != null) {
+      final raw = aiCategoryName.trim();
+      final leaf = _leafName(raw);
+
+      // 父级优先：AI 给的是父分类名（或「父 / 子」里的父）→ 进子树挑子类；
+      // 挑不出来就落在父级本身（#716 起允许一级直接记账）。
+      // 注意 categories 已含一级与二级，父级判断看 parentId/level 是否为空。
+      for (final candidate in {raw, leaf}) {
+        final parent = categories.firstWhereOrNull((c) =>
+            c.level == 1 &&
+            c.parentId == null &&
+            _normName(c.name) == _normName(candidate));
+        if (parent == null) continue;
+        final children =
+            categories.where((c) => c.parentId == parent.id).toList();
+        if (children.isEmpty) continue;
+        final child = CategoryMatcher.matchChild(
+            parent: parent.name,
+            children: children,
+            note: note,
+            sourceText: sourceText);
+        if (child != null) {
+          logger.debug(_tag,
+              '[分类匹配-父级] AI 分类"$raw" → 父「${parent.name}」子树 ${child.name}(ID:${child.id})');
+          return child.id;
+        }
+        if (children.length == 1) {
+          logger.debug(_tag,
+              '[分类匹配-父级唯一] AI 分类"$raw" → ${children.first.name}(ID:${children.first.id})');
+          return children.first.id;
+        }
         logger.debug(_tag,
-            '[分类匹配-完全] AI 分类"$aiCategoryName" → ${exact.name}(ID:${exact.id})');
-        return exact.id;
+            '[分类匹配-父级直记] AI 分类"$raw" → 父「${parent.name}」(ID:${parent.id})');
+        return parent.id;
+      }
+
+      // 完全匹配：原样（AI 可能回了自定义分类的完整名）或剥掉父级后
+      for (final candidate in {raw, leaf}) {
+        final exact =
+            categories.firstWhereOrNull((c) => c.name == candidate);
+        if (exact != null) {
+          logger.debug(_tag,
+              '[分类匹配-完全] AI 分类"$raw" → ${exact.name}(ID:${exact.id})');
+          return exact.id;
+        }
+      }
+
+      // 归一化后再比一次（空格、全角、大小写差异）
+      final key = _normName(leaf);
+      if (key.isNotEmpty) {
+        final normalized =
+            categories.where((c) => _normName(c.name) == key).firstOrNull;
+        if (normalized != null) {
+          logger.debug(_tag,
+              '[分类匹配-归一] AI 分类"$raw" → ${normalized.name}(ID:${normalized.id})');
+          return normalized.id;
+        }
       }
 
       // 模糊匹配:分类名包含 AI 名,或 AI 名包含分类名(取匹配长度最长的)
@@ -251,9 +495,9 @@ class BillCreationService {
       var bestScore = 0;
       for (final c in categories) {
         var score = 0;
-        if (c.name.contains(aiCategoryName)) {
-          score = aiCategoryName.length;
-        } else if (aiCategoryName.contains(c.name)) {
+        if (c.name.contains(leaf)) {
+          score = leaf.length;
+        } else if (leaf.contains(c.name)) {
           score = c.name.length;
         }
         if (score > bestScore) {
@@ -263,23 +507,45 @@ class BillCreationService {
       }
       if (best != null) {
         logger.debug(_tag,
-            '[分类匹配-模糊] AI 分类"$aiCategoryName" → ${best.name}(ID:${best.id})');
+            '[分类匹配-模糊] AI 分类"$raw" → ${best.name}(ID:${best.id})');
         return best.id;
       }
-      logger.debug(_tag, '[分类匹配] AI 分类"$aiCategoryName" 未匹配,降级规则匹配');
+
+      logger.debug(_tag, '[分类匹配] AI 分类"$raw" 未匹配,降级规则匹配');
     }
 
     return CategoryMatcher.smartMatch(
       merchant: note,
-      fullText: note,
+      fullText: sourceText ?? note,
       categories: categories,
     );
   }
 
-  /// 获取兜底分类("其他"系列或最后一个)
+  /// 「父 / 子」路径取最后一段；只有带空格的分隔符才拆，
+  /// 避免把「房贷/房租」这类名字里的斜杠当成层级。
+  static String _leafName(String raw) {
+    var s = raw.trim();
+    for (final sep in [' / ', '／', ' > ', '>', ' - ']) {
+      final i = s.lastIndexOf(sep);
+      if (i >= 0 && i + sep.length < s.length) {
+        s = s.substring(i + sep.length).trim();
+      }
+    }
+    return s;
+  }
+
+  static String _normName(String raw) =>
+      raw.replaceAll(RegExp(r'\s+'), '').replaceAll('　', '').toLowerCase();
+
+  /// 获取兜底分类("其他"系列)。
+  ///
+  /// 定制：**不再退化成「列表最后一个分类」**。分类严格归属账本后，很多账本
+  /// 根本没有「其他」（如投资账本的平台树），取最后一个会把「超市 50 元」
+  /// 记到「华宝」名下 —— 比留空更误导。找不到就返回 null，账单显示「未分类」，
+  /// 用户一眼能看出需要手选。
   int? _fallbackCategoryId(List<Category> categories) {
     if (categories.isEmpty) return null;
-    const keywords = ['其他', 'other', '其它', '杂项', 'misc'];
+    const keywords = ['其他', '其它', '杂项', 'other', 'misc', '未分类'];
     for (final k in keywords) {
       final hit = categories.firstWhereOrNull(
         (c) => c.name.toLowerCase().contains(k.toLowerCase()),
@@ -289,15 +555,45 @@ class BillCreationService {
         return hit.id;
       }
     }
-    final last = categories.last;
-    logger.debug(_tag, '[分类兜底] 使用"${last.name}"(ID:${last.id})');
-    return last.id;
+    logger.debug(_tag, '[分类兜底] 当前账本无「其他」类分类，留空(未分类)');
+    return null;
+  }
+
+  /// 按当前账本上下文加载候选账户池：
+  /// - 个人账本 / Owner 视角：返回主表非隐藏账户；
+  /// - 加入的共享账本（Editor 视角）：仅返回 Owner 公开且未隐藏的共享镜像账户
+  ///   （synthetic id < 0），绝不返回 Editor 的个人账户。
+  Future<List<Account>> _loadCandidateAccounts(Ledger? ledger) async {
+    final isEditorInShared =
+        ledger != null && ledger.isShared && ledger.myRole != 'owner';
+    if (repo case final LocalRepository localRepo) {
+      final ctx = ledger == null
+          ? null
+          : LedgerPickerContext(
+              ledgerSyncId: ledger.syncId,
+              isShared: ledger.isShared,
+              myRole: ledger.myRole,
+            );
+      if (ctx != null &&
+          ctx.isEditorInShared &&
+          (ctx.ledgerSyncId == null || ctx.ledgerSyncId!.isEmpty)) {
+        return const [];
+      }
+      final allAccounts = await repo.getAllAccounts();
+      return localRepo.db.filterAccountsForLedger(allAccounts, ctx);
+    }
+    if (isEditorInShared) {
+      return const [];
+    }
+    final allAccounts = await repo.getAllAccounts();
+    return allAccounts.where((a) => !a.hidden).toList();
   }
 
   /// 收入/支出场景的账户匹配。
-  Future<int?> _matchAccount(
+  Future<Account?> _matchAccount(
     String? aiAccountName,
-    int ledgerId, {
+    Ledger? ledger, {
+    required List<Account> candidateAccounts,
     required String transactionType,
     required String? requestedCurrency,
     required String ledgerBase,
@@ -311,16 +607,39 @@ class BillCreationService {
 
     if (aiAccountName == null || aiAccountName.isEmpty) {
       logger.debug(_tag, '[账户匹配] AI 未识别账户,使用默认账户');
-      return _getDefaultAccountId(
-          transactionType, prefs, requestedCurrency ?? ledgerBase);
+      return _getDefaultAccount(
+        transactionType,
+        prefs,
+        requestedCurrency ?? ledgerBase,
+        ledger,
+        candidateAccounts,
+      );
     }
 
-    final matched = await _matchAccountByName(aiAccountName, requestedCurrency);
+    final matched = _matchAccountByName(
+      aiAccountName,
+      requestedCurrency,
+      candidateAccounts,
+      preferPrimaryTypes: true,
+    );
     if (matched != null) return matched;
 
     logger.debug(_tag, '[账户匹配] "$aiAccountName" 未匹配,尝试默认账户');
-    return _getDefaultAccountId(
-        transactionType, prefs, requestedCurrency ?? ledgerBase);
+    return _getDefaultAccount(
+      transactionType,
+      prefs,
+      requestedCurrency ?? ledgerBase,
+      ledger,
+      candidateAccounts,
+    );
+  }
+
+  /// 模糊匹配与类型映射的账户分层优先级（仅在日常收支模式下启用）：
+  /// 0 = 日常资金 & 信用卡；1 = 投资与储蓄；2 = 固定与应收 & 贷款。
+  static int _accountFuzzyPriority(String type) {
+    if (isPrimaryRecordingType(type)) return 0;
+    if (investmentAccountTypes.contains(type)) return 1;
+    return 2;
   }
 
   /// 按名称匹配账户。完全 → 模糊 → 类型映射。
@@ -328,36 +647,54 @@ class BillCreationService {
   /// [currency] 非空时只在该币种的账户里找(AI 明确说了外币,就不该匹配到本位
   /// 币账户 —— 45 美元记成 45 元是比「没匹配到账户」严重得多的错);为空则全
   /// 币种可选,命中的账户反过来决定这笔的币种(L7)。
-  Future<int?> _matchAccountByName(String accountName, String? currency) async {
-    final allAccounts = await repo.getAllAccounts();
-    // 账户隐藏(#240):AI 自动记账不匹配隐藏账户(隐藏 = 不再作为新交易记账
-    // 目标,与手动选择器 / Web AI 候选一致);未匹配则回落默认账户。
+  ///
+  /// [preferPrimaryTypes] 为 true（收入/支出场景）时，完全匹配仍优先全账户，
+  /// 进入子串模糊匹配与类型映射时按「日常资金 & 信用卡 > 投资与储蓄 >
+  /// 固定与应收 & 贷款」排序，防止刷“招行”消费误配到“招行房贷/招行定期”。
+  /// 转账场景传 false，全账户等权匹配。
+  Account? _matchAccountByName(
+    String accountName,
+    String? currency,
+    List<Account> candidateAccounts, {
+    bool preferPrimaryTypes = false,
+  }) {
+    // 候选池已按当前账本上下文过滤（个人账本排 hidden，共享账本仅 Owner 公开镜像）
     final wanted = currency?.toUpperCase();
-    final pool = allAccounts
+    final pool = candidateAccounts
         .where((a) =>
             !a.hidden &&
             (wanted == null || a.currency.toUpperCase() == wanted))
         .toList();
     final target = accountName.toLowerCase().trim();
 
-    // 完全匹配
+    // 完全匹配（全账户池最高优）
     for (final a in pool) {
       if (a.name.toLowerCase().trim() == target) {
         logger.debug(_tag,
             '[账户匹配-完全] "$accountName" → ${a.name}(ID:${a.id})');
-        return a.id;
+        return a;
       }
     }
+
+    // 分层候选池（保留各层内原始顺序）
+    final fuzzyPool = preferPrimaryTypes
+        ? [
+            ...pool.where((a) => _accountFuzzyPriority(a.type) == 0),
+            ...pool.where((a) => _accountFuzzyPriority(a.type) == 1),
+            ...pool.where((a) => _accountFuzzyPriority(a.type) == 2),
+          ]
+        : pool;
+
     // 模糊匹配
-    for (final a in pool) {
+    for (final a in fuzzyPool) {
       final n = a.name.toLowerCase().trim();
       if (n.contains(target) || target.contains(n)) {
         logger.debug(_tag,
             '[账户匹配-模糊] "$accountName" → ${a.name}(ID:${a.id})');
-        return a.id;
+        return a;
       }
     }
-    // 类型映射(余额宝 → 支付宝 等)
+    // 类型映射(余额宝 → 支付宝, 定期/公积金/房贷/车贷 等)
     const typeMap = {
       '余额宝': ['支付宝', 'alipay'],
       '花呗': ['支付宝', 'alipay'],
@@ -365,15 +702,21 @@ class BillCreationService {
       '微信钱包': ['微信', 'wechat'],
       '零钱': ['微信', 'wechat'],
       '零钱通': ['微信', 'wechat'],
+      '定期': ['定期', '存单', 'deposit'],
+      '公积金': ['公积金', '社保', 'social_fund'],
+      '房贷': ['房贷', '贷款', 'loan'],
+      '车贷': ['车贷', '贷款', 'loan'],
     };
     final related = typeMap[target] ?? const [];
-    for (final a in pool) {
+    for (final a in fuzzyPool) {
       final n = a.name.toLowerCase().trim();
+      final t = a.type.toLowerCase();
       for (final r in related) {
-        if (n.contains(r.toLowerCase())) {
+        final lower = r.toLowerCase();
+        if (n.contains(lower) || t == lower) {
           logger.debug(_tag,
               '[账户匹配-类型] "$accountName" → ${a.name}(ID:${a.id})');
-          return a.id;
+          return a;
         }
       }
     }
@@ -383,19 +726,26 @@ class BillCreationService {
   /// 默认账户。[txCurrency] 是这笔的币种(AI 给的,没给就是账本本位币)——
   /// 记外币时本位币的默认账户**不适用**,返回 null 让这笔不挂账户(Q3),
   /// 而不是硬塞一个币种不符的账户进去。
-  Future<int?> _getDefaultAccountId(
+  /// 加入他人共享账本时绝不回退到 Editor 个人默认账户。
+  Account? _getDefaultAccount(
     String transactionType,
     SharedPreferences prefs,
     String txCurrency,
-  ) async {
+    Ledger? ledger,
+    List<Account> candidateAccounts,
+  ) {
     if (transactionType == 'transfer') return null;
+    if (ledger != null && ledger.isShared && ledger.myRole != 'owner') {
+      return null;
+    }
     final key = transactionType == 'income'
         ? 'default_income_account_id'
         : 'default_expense_account_id';
     final defaultId = prefs.getInt(key);
     if (defaultId == null) return null;
 
-    final account = await repo.getAccount(defaultId);
+    final account =
+        candidateAccounts.firstWhereOrNull((a) => a.id == defaultId);
     if (account == null) return null;
     if (account.currency.toUpperCase() != txCurrency.toUpperCase()) {
       logger.debug(_tag,
@@ -403,7 +753,7 @@ class BillCreationService {
       return null;
     }
     logger.debug(_tag, '[默认账户] → ${account.name}(ID:${account.id})');
-    return defaultId;
+    return account;
   }
 
   /// 账本本位币(空/查不到兜底 CNY)。

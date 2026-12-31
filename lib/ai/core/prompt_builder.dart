@@ -72,7 +72,8 @@ class PromptBuilder {
    - 商品名称（长标题需简化，如"2025春季新款黑色斜纹格纹半身裙"→"黑色半身裙"）
    - 用户描述（如"给女儿买"）
    - 没有则留空
-4. category: 从分类列表选择（转账可填"转账"）
+4. category_index: 分类列表里的**编号**（整数，从 1 开始；支出与收入各自编号，按这笔的 type 取对应那张表）。列表里没有合适的就省略。转账不用填
+   category: 可选补充。若填，必须与 category_index 指向同一个分类（照抄列表写法：一级分类名或「父 / 子」）；只填名字不填编号时按名字匹配
 5. type: income、expense 或 transfer
 6. account: 支付账户（收入/支出可用）
 7. from_account: 转出账户（仅转账可用）
@@ -80,16 +81,16 @@ class PromptBuilder {
 9. tag/tags: 标签（可选，单个字符串或字符串数组）
 $_currencyFieldSpec
 
-示例：
-单笔"昨天中午吃饭50" → [{"amount":-50,"time":"2025-11-24T12:00:00","category":"餐饮","type":"expense"}]
-单笔"早上在星巴克买咖啡30" → [{"amount":-30,"time":"{{CURRENT_DATE}}T09:00:00","note":"星巴克","category":"咖啡","type":"expense"}]
-单笔"商品:2025春季新款黑色半身裙 金额:￥299" → [{"amount":-299,"note":"黑色半身裙","category":"服装","type":"expense"}]
-转账"从建行转800到零钱包" → [{"amount":800,"category":"转账","type":"transfer","from_account":"建行","to_account":"零钱包","tag":"自己"}]
-外币"花了45美元" → [{"amount":-45,"currency":"USD","type":"expense"}]
-外币"在东京吃拉面1200日元" → [{"amount":-1200,"currency":"JPY","note":"拉面","category":"餐饮","type":"expense"}]
-外币"星巴克 \$6.5" → [{"amount":-6.5,"currency":"USD","note":"星巴克","category":"咖啡","type":"expense"}]
-外币"房租 1200 欧" → [{"amount":-1200,"currency":"EUR","note":"房租","category":"居家","type":"expense"}]
-多笔"早上地铁5元，中午吃饭40元，晚上买水果35元" → [{"amount":-5,"time":"{{CURRENT_DATE}}T09:00:00","note":"地铁","category":"交通","type":"expense"},{"amount":-40,"time":"{{CURRENT_DATE}}T12:00:00","category":"餐饮","type":"expense"},{"amount":-35,"time":"{{CURRENT_DATE}}T19:00:00","note":"水果","category":"购物","type":"expense"}]
+示例（**刻意不在示例里写死分类名**：分类必须来自你的分类列表，用编号引用）：
+
+单笔"昨天中午吃饭50" → [{"amount":-50,"time":"2025-11-24T12:00:00","type":"expense"}]
+单笔"早上在星巴克买咖啡30" → [{"amount":-30,"time":"{{CURRENT_DATE}}T09:00:00","note":"星巴克","type":"expense"}]
+单笔"商品:2025春季新款黑色半身裙 金额:￥299" → [{"amount":-299,"note":"黑色半身裙","type":"expense"}]
+转账"从建行转800到零钱包" → [{"amount":800,"type":"transfer","from_account":"建行","to_account":"零钱包","tag":"自己"}]
+外币"在东京吃拉面1200日元" → [{"amount":-1200,"currency":"JPY","note":"拉面","type":"expense"}]
+外币"星巴克 \$6.5" → [{"amount":-6.5,"currency":"USD","note":"星巴克","type":"expense"}]
+外币"房租 1200 欧" → [{"amount":-1200,"currency":"EUR","note":"房租","type":"expense"}]
+多笔"早上地铁5元，中午吃饭40元，晚上买水果35元" → [{"amount":-5,"time":"{{CURRENT_DATE}}T09:00:00","note":"地铁","type":"expense"},{"amount":-40,"time":"{{CURRENT_DATE}}T12:00:00","type":"expense"},{"amount":-35,"time":"{{CURRENT_DATE}}T19:00:00","note":"水果","type":"expense"}]
 
 注意：只返回 JSON 数组（即使只有一笔也用数组包裹），尽量推断时间不要返回 null，note 必须 ≤15 字（长标题要精简）。外币的 currency 一律填 ISO 代码（USD，不是 \$ 或"美元"）''';
 
@@ -112,7 +113,8 @@ $_currencyFieldSpec
   /// 币种段落(A7)。给**自定义模板用户**的「插入币种段落」一键补丁用 ——
   /// 我们不覆盖用户模板(方案 a),但让他们一次点击就能把这个能力补进自己的
   /// 模板。内容与默认模板共用 [_currencyFieldSpec],不会漂移。
-  static const String currencySectionSnippet = '$_currencyFieldSpec\n{{CURRENCIES}}';
+  static const String currencySectionSnippet =
+      '$_currencyFieldSpec\n{{CURRENCIES}}';
 
   /// 默认模板用到的全部占位符。**新增占位符必须在此登记** ——
   /// [placeholdersMatchDefaultTemplate] 会双向校验,漏登记或登记了模板里没有的
@@ -165,6 +167,10 @@ $_currencyFieldSpec
       '\n'
       '判断后，不是账单则返回JSON空数组[]，是账单则继续。\n';
 
+  static const String billGuardForLocalSpeech =
+      '仅提取语音转写中已经发生、金额明确的交易。保留原文金额和币种。'
+      '日期、时间、数量和示例中的金额不能用于记账。若无明确交易，返回JSON空数组[]。\n';
+
   /// Hardcoded fallback 分类(context 不提供时使用)
   static const String _hardcodedCategoryHint = '分类列表：\n'
       '支出：餐饮、交通、购物、娱乐、居家、通讯、水电、医疗、教育\n'
@@ -203,18 +209,48 @@ $_currencyFieldSpec
         .replaceAll('{{CURRENCIES}}', _buildCurrencyHint(context));
   }
 
+  /// 端侧视觉紧凑提示词（本机模型已裁剪，仅保留引用兼容，始终不会走本机路径）。
+  String buildCompactForOnDeviceVision({
+    required AiExtractionContext context,
+    DateTime? now,
+  }) {
+    final ts = now ?? DateTime.now();
+    final currentDate = '${ts.year}-${_pad(ts.month)}-${_pad(ts.day)}';
+    final currentTime = '$currentDate ${_pad(ts.hour)}:${_pad(ts.minute)}';
+    final base = context.ledgerCurrency.toUpperCase();
+    final accounts = _buildAccountHint(context);
+    return '''分析支付账单截图或收银小票，提取记账信息。
+当前时间：$currentTime
+账本主币种：$base
+${_buildCategoryHint(context)}$accounts
+规则：一张支付截图或收银小票只输出 1 笔账单（bills 只放 1 个对象，不要按商品明细拆成多笔；amount 填合计/TOTAL/实付总额；note ≤15字，优先填商户名）。
+字段：amount(支出负数，收入正数)、time(ISO8601，无时间用当前时间)、note、category(从分类列表选)、type(expense/income/transfer)、account(如有)、currency(外币填3位ISO代码如 USD/EUR/GBP/JPY/HKD，与 $base 相同省略)。''';
+  }
+
   String _buildCategoryHint(AiExtractionContext ctx) {
     if (ctx.expenseCategories.isEmpty && ctx.incomeCategories.isEmpty) {
       return _hardcodedCategoryHint;
     }
+    // 编号是给 category_index 用的：模型只要数对位置，本地就能精确落库，
+    // 不必依赖它把「外出就餐」这种口语化分类名一字不差地吐出来。
+    String numbered(List<String> names) => [
+          for (var i = 0; i < names.length; i++) '${i + 1}. ${names[i]}'
+        ].join('、');
     final parts = <String>[];
     if (ctx.expenseCategories.isNotEmpty) {
-      parts.add('支出：${ctx.expenseCategories.join('、')}');
+      parts.add('支出：${numbered(ctx.expenseCategories)}');
     }
     if (ctx.incomeCategories.isNotEmpty) {
-      parts.add('收入：${ctx.incomeCategories.join('、')}');
+      parts.add('收入：${numbered(ctx.incomeCategories)}');
     }
-    return '分类列表：\n${parts.join('\n')}';
+    // 定制账本模板是「父 / 子」两级，叶子名常与常识叫法不同（买菜做饭、
+    // 外出就餐）。#716 起一级分类也可直接记账：列表里既有一级（单独一行名）
+    // 也有「父 / 子」叶子，只说到大类时可以选对应的一级。
+    return '分类列表（**优先用 category_index 引用编号**；numbering 从 1 开始，'
+        '支出与收入各自独立编号。也可以照抄名称，但必须与编号指向同一个分类，'
+        '不要自造、不要改写、不要翻译成更常见的叫法；确实都不合适就两个字段都省略。'
+        '只说到大类时可以直接选一级分类）：\n'
+        '${parts.join('\n')}';
   }
 
   /// 账户清单。**只有币种 ≠ 账本本位币的账户才标注币种** —— 单币种账本渲染出

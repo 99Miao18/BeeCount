@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import '../shared/scaffold/widgets/page_scaffold.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,6 +25,8 @@ class TransactionEditorPage extends ConsumerStatefulWidget {
   final String initialKind; // 'expense', 'income', or 'transfer'
   // Retained for existing callers; recording now opens the full editor.
   final bool quickAdd;
+  // 定制：作为底部导航 tab 内嵌时隐藏左上角返回按钮。
+  final bool embedded;
 
   final int? initialCategoryId;
   final String? initialNote; // 用于金额输入弹窗回填备注
@@ -37,11 +42,29 @@ class TransactionEditorPage extends ConsumerStatefulWidget {
   final String? initialCurrencyCode;
   final double? initialNativeAmount;
 
+  /// 新建交易时预填的待保存附件（如 AI 任务中心暂存的原图凭证）。
+  final List<File>? initialAttachments;
+
+  /// 顶部可选溯源提示条（如 AI 语音原文或原始凭证快捷预览条）。
+  final Widget? topBanner;
+
+  /// 新建/保存成功后的异步回执（供 AI 任务中心将草稿原子标记为已确认）。
+  final Future<void> Function(
+    int transactionId, {
+    required String kind,
+    required double amount,
+    required String? categoryName,
+    required int? accountId,
+    required String? note,
+    required int ledgerId,
+  })? onTransactionSaved;
+
   const TransactionEditorPage({
     super.key,
     this.isCopy = false,
     required this.initialKind,
     this.quickAdd = false,
+    this.embedded = false,
     this.initialCategoryId,
     this.initialNote,
     this.initialAmount,
@@ -54,6 +77,9 @@ class TransactionEditorPage extends ConsumerStatefulWidget {
     this.initialExcludeFromBudget = false,
     this.initialCurrencyCode,
     this.initialNativeAmount,
+    this.initialAttachments,
+    this.topBanner,
+    this.onTransactionSaved,
   });
 
   /// Reuse business fields only; saving takes the normal creation path.
@@ -103,6 +129,7 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
   bool _cardReady = false;
   bool _cardInitFailed = false;
   bool _cardSaving = false;
+  bool _homeScrollScheduled = false;
   int? _cardInitialAccountId;
   late int _cardLedgerId;
   late DateTime _cardInitialDate;
@@ -153,6 +180,22 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
     }
   }
 
+  /// 系统输入法（软键盘）是否真的顶起了窗口。
+  ///
+  /// 不能读 `MediaQuery.viewInsetsOf(context)`：主壳 Scaffold 开了
+  /// resizeToAvoidBottomInset，会把 body 的 viewInsets 清掉，页面里再读永远是
+  /// 0。结果就是键盘已经弹起、记账页仍然渲染着数字键盘 —— 两块键盘叠在一起，
+  /// 中间再被压到装不下，就出现 Bottom overflowed（红黑条）。
+  /// 这里直接读 FlutterView 的原始 inset，绕开 MediaQuery 的裁剪。
+  static bool _imeVisible(BuildContext context) {
+    final view = View.maybeOf(context);
+    if (view == null) {
+      return MediaQuery.viewInsetsOf(context).bottom > kMinInteractiveDimension;
+    }
+    return view.viewInsets.bottom / view.devicePixelRatio >
+        kMinInteractiveDimension;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -172,6 +215,12 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
         ? 4
         : ref.watch(recordingCategoryColumnsProvider
             .select((preference) => preference.valueOrNull ?? 4));
+    // 内嵌在底部 tab 时页面常驻，initState 里读到的账本会过期：明细页换了
+    // 账本，这里要跟着换，否则分类和账户还是旧账本的。
+    ref.listen<int>(currentLedgerIdProvider, (previous, next) {
+      if (previous == next || next == _cardLedgerId) return;
+      _followActiveLedger(next);
+    });
     return Theme(
       data: theme.copyWith(
           textButtonTheme: TextButtonThemeData(
@@ -213,6 +262,7 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
                   ],
                   selectedIndex: _selectedType,
                   backLabel: l10n.commonBack,
+                  showBackButton: !widget.embedded,
                   onBack: () => Navigator.maybePop(context),
                   moreLabel: l10n.txFlagMoreOptions,
                   onMore: kind == 'transfer'
@@ -220,6 +270,7 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
                       : () =>
                           _cardEditorKey.currentState?.showRecordingOptions(),
                   onChanged: _changeType),
+              if (widget.topBanner != null) widget.topBanner!,
               Expanded(
                 child: _cardInitFailed
                     ? Center(
@@ -231,16 +282,36 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
                         : kind == 'transfer'
                             ? TransferForm(
                                 key: _transferEditorKey,
-                                systemKeyboardVisible:
-                                    MediaQuery.viewInsetsOf(context).bottom >
-                                        kMinInteractiveDimension,
+                                systemKeyboardVisible: _imeVisible(context),
                                 onSavingChanged: (saving) {
                                   if (mounted) {
                                     setState(() => _cardSaving = saving);
                                   }
                                 },
-                                onTransferComplete: () =>
-                                    Navigator.pop(context),
+                                onTransferComplete: () {
+                                  _showLatestAfterRecording();
+                                  if (widget.embedded) {
+                                    // 内嵌记账 tab 不在路由栈里：保存后回明细并回顶。
+                                    ref
+                                        .read(bottomTabIndexProvider.notifier)
+                                        .state = 0;
+                                  } else {
+                                    Navigator.pop(context);
+                                  }
+                                },
+                                onTransferSaved: widget.onTransactionSaved == null
+                                    ? null
+                                    : (txId, amount, fromAccountId, note,
+                                            ledgerId) =>
+                                        widget.onTransactionSaved!(
+                                          txId,
+                                          kind: 'transfer',
+                                          amount: amount,
+                                          categoryName: l10n.transferTitle,
+                                          accountId: fromAccountId,
+                                          note: note,
+                                          ledgerId: ledgerId,
+                                        ),
                                 initialFromAccountId: widget.initialAccountId,
                                 initialToAccountId: widget.initialToAccountId,
                                 editingTransactionId:
@@ -249,6 +320,8 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
                                 initialNote: widget.initialNote,
                                 initialDate: widget.initialDate,
                                 initialTagIds: widget.initialTagIds,
+                                initialPendingAttachments:
+                                    widget.initialAttachments,
                                 initialExcludeFromStats:
                                     widget.initialExcludeFromStats,
                                 initialExcludeFromBudget:
@@ -259,11 +332,8 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
                             : AmountEditorSheet(
                                 key: _cardEditorKey,
                                 cardLayout: true,
-                                systemKeyboardVisible:
-                                    // Some floating/minimized IMEs report a
-                                    // 1px inset without covering the editor.
-                                    MediaQuery.viewInsetsOf(context).bottom >
-                                        kMinInteractiveDimension,
+                                denseLayout: widget.embedded,
+                                systemKeyboardVisible: _imeVisible(context),
                                 categoryName: _cardCategory?.name ?? '',
                                 categoryId: _cardCategory?.id,
                                 categorySyncId: (_cardCategory?.id ?? 0) < 0
@@ -287,6 +357,7 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
                                         ? _changeCardLedger
                                         : null,
                                 externalDraftChanged: _cardDirty,
+                                onDiscardDraft: _discardCardDraft,
                                 initialDate: _cardInitialDate,
                                 initialAmount:
                                     _cardReset ? null : widget.initialAmount,
@@ -295,6 +366,9 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
                                 initialAccountId: _cardInitialAccountId,
                                 initialTagIds:
                                     _cardReset ? null : widget.initialTagIds,
+                                initialPendingAttachments: _cardReset
+                                    ? null
+                                    : widget.initialAttachments,
                                 showAccountPicker: true,
                                 ledgerId: _cardLedgerId,
                                 editingTransactionId:
@@ -311,7 +385,8 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
                                     ? null
                                     : widget.initialNativeAmount,
                                 allowContinueAdding: !widget.isCopy &&
-                                    widget.editingTransactionId == null,
+                                    widget.editingTransactionId == null &&
+                                    widget.onTransactionSaved == null,
                                 onSubmit: (result) async {
                                   final category = _cardCategory;
                                   if (category == null || _cardSaving) return;
@@ -332,10 +407,43 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
     );
   }
 
+  /// 其它页面（明细/洞察等）切换了账本：把记账页的草稿切到新账本的上下文。
+  /// 只换账本本身，不反写 provider（provider 已经是新值）。
+  Future<void> _followActiveLedger(int ledgerId) async {
+    if (widget.editingTransactionId != null || widget.isCopy) return;
+    // 转账由 TransferForm 自己跟随账本，这里只处理收/支的默认账户。
+    final kind = _selectedType == 1
+        ? 'income'
+        : _selectedType == 2
+            ? 'transfer'
+            : 'expense';
+    final accountId = kind == 'transfer'
+        ? null
+        : await defaultRecordingAccount(ref, kind, ledgerId);
+    if (!mounted ||
+        ref.read(currentLedgerIdProvider) != ledgerId ||
+        _cardSaving) {
+      return;
+    }
+    _moreCategoriesFallback.value = null;
+    setState(() {
+      _cardLedgerId = ledgerId;
+      _cardInitialAccountId = accountId;
+      _cardCategory = null;
+      _cardDirty = false;
+      _cardReset = true;
+      _cardInitialDate = DateTime.now();
+      _retryTransactionId = null;
+      _cardEditorKey = GlobalKey<AmountEditorSheetState>();
+    });
+  }
+
   Future<void> _changeCardLedger(int ledgerId) async {
     final kind = _selectedType == 1 ? 'income' : 'expense';
     final accountId = await defaultRecordingAccount(ref, kind, ledgerId);
     if (!mounted) return;
+    // 先认账再写 provider：否则全局监听会把它当成「外部切换」再重置一次。
+    _cardLedgerId = ledgerId;
     ref.read(currentLedgerIdProvider.notifier).state = ledgerId;
     _moreCategoriesFallback.value = null;
     setState(() {
@@ -407,43 +515,96 @@ class _TransactionEditorPageState extends ConsumerState<TransactionEditorPage> {
     });
   }
 
+  /// 保存完成后清空本次草稿，下一次记账从空白开始。
+  void _resetCardDraft() {
+    setState(() {
+      _cardEditorKey = GlobalKey<AmountEditorSheetState>();
+      _cardReset = true;
+      _cardCategory = null;
+      _cardDirty = false;
+      _retryTransactionId = null;
+      _cardInitialDate = DateTime.now();
+    });
+  }
+
+  /// 「放弃本次记账」：内嵌在底部 tab 时没有可 pop 的路由（直接 pop 会弹掉
+  /// 主壳根路由 → 黑屏），改为清空草稿并切回明细页，与保存成功后的行为一致。
+  void _discardCardDraft() {
+    _resetCardDraft();
+    ref.read(bottomTabIndexProvider.notifier).state = 0;
+  }
+
+  /// 新记账/转账保存后，等记账页退出（或内嵌 tab 切回明细）时让首页回顶，
+  /// 露出最新一笔；编辑已有账单或取消不触发。连续「保存并再记一笔」只算一次。
+  void _showLatestAfterRecording() {
+    if (widget.editingTransactionId != null) return;
+    if (widget.embedded) {
+      // 内嵌在底部 tab：没有路由关闭事件，由保存流程切回明细后直接触发回顶。
+      ref.read(homeScrollToTopProvider.notifier).state++;
+      return;
+    }
+    if (_homeScrollScheduled) return;
+    final route = ModalRoute.of(context);
+    if (route == null) return;
+    _homeScrollScheduled = true;
+    final homeScroll = ref.read(homeScrollToTopProvider.notifier);
+    unawaited(route.completed.then((_) {
+      if (homeScroll.mounted) homeScroll.state++;
+    }));
+  }
+
   Future<void> _saveTransaction(
     Category c,
     String kind,
     AmountEditorResult res, {
     required int targetLedgerId,
   }) async {
+    int? createdTxId;
     await persistRecordingDraft(ref,
         ledgerId: targetLedgerId,
         category: c,
         kind: kind,
         result: res,
         editingId: widget.editingTransactionId ?? _retryTransactionId,
-        onCreated: (id) => _retryTransactionId = id);
+        onCreated: (id) {
+          _retryTransactionId = id;
+          createdTxId = id;
+        });
+    final savedTxId =
+        widget.editingTransactionId ?? createdTxId ?? _retryTransactionId;
+    if (savedTxId != null && widget.onTransactionSaved != null) {
+      await widget.onTransactionSaved!(
+        savedTxId,
+        kind: kind,
+        amount: res.amount,
+        categoryName: c.name,
+        accountId: res.accountId,
+        note: res.note,
+        ledgerId: targetLedgerId,
+      );
+    }
     // 更新小组件数据（后台执行，不阻塞UI）
     if (mounted) {
-      updateAppWidget(ref, context);
+      if (!widget.embedded) _showLatestAfterRecording();
+      updateAppWidget(ref);
     }
     _retryTransactionId = null;
-    if (res.continueAdding && mounted) {
-      setState(() {
-        _cardEditorKey = GlobalKey<AmountEditorSheetState>();
-        _cardReset = true;
-        _cardCategory = null;
-        _cardDirty = false;
-        _retryTransactionId = null;
-        _cardInitialDate = DateTime.now();
-      });
-    }
-    if (!res.continueAdding && mounted && Navigator.of(context).canPop()) {
-      Navigator.of(context).pop();
-    }
-    if (res.continueAdding && mounted) {
+    if (!mounted) return;
+    if (res.continueAdding) {
+      _resetCardDraft();
       showBeeToast(
         context,
         AppLocalizations.of(context).transactionSavedNextCategory,
         tone: BeeTone.success,
       );
+    } else if (widget.embedded) {
+      // 内嵌在底部 tab 时没有可 pop 的路由：清空草稿，切回「明细」tab，
+      // 并让首页回顶，立刻露出最新一笔（需求：保存后回明细并回顶）。
+      _resetCardDraft();
+      ref.read(bottomTabIndexProvider.notifier).state = 0;
+      _showLatestAfterRecording();
+    } else if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
     }
     // 反馈：轻微触感 + 系统点击音
     HapticFeedback.lightImpact();

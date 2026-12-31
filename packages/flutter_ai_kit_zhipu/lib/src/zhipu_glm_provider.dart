@@ -121,18 +121,34 @@ class ZhipuGLMProvider implements AIProvider<String, String> {
 
       print('🔍 [GLM] 请求: model=$model, messages=${simplifiedMessages.length}条, temperature=$temperature');
 
-      final response = await _dio.post(
-        'https://open.bigmodel.cn/api/paas/v4/chat/completions',
-        options: Options(headers: {
-          'Authorization': 'Bearer $apiKey',
-          'Content-Type': 'application/json',
-        }),
-        data: {
-          'model': model,
-          'messages': messages,
-          'temperature': temperature,
-        },
-      );
+      Future<Response<dynamic>> send() => _dio.post(
+            'https://open.bigmodel.cn/api/paas/v4/chat/completions',
+            options: Options(headers: {
+              'Authorization': 'Bearer $apiKey',
+              'Content-Type': 'application/json',
+            }),
+            data: {
+              'model': model,
+              'messages': messages,
+              'temperature': temperature,
+            },
+          );
+
+      Response<dynamic> response;
+      try {
+        response = await send();
+      } on DioException catch (e) {
+        // 瞬时网络错误重试一次：现场（4.33）后台识别 400KB 截图上传约 7 秒
+        // 后被对端断开，DioExceptionType.unknown 且 message 为 null。这类
+        // 错误重发通常就过了；4xx/5xx 等确定性失败不重试。
+        final transient = e.type == DioExceptionType.unknown ||
+            e.type == DioExceptionType.connectionError ||
+            e.type == DioExceptionType.connectionTimeout;
+        if (!transient) rethrow;
+        print('🔁 [GLM] 瞬时网络错误，600ms 后重试一次: ${e.type} / ${e.error}');
+        await Future.delayed(const Duration(milliseconds: 600));
+        response = await send();
+      }
 
       print('📦 [GLM] 响应数据: ${jsonEncode(response.data)}');
 
@@ -149,7 +165,9 @@ class ZhipuGLMProvider implements AIProvider<String, String> {
         ),
       );
     } on DioException catch (e) {
-      print('❌ [GLM] DioException: ${e.type} - ${e.message}');
+      // e.message 常为空（unknown 类型），真因在 e.error 里 —— 两个都打出来，
+      // 否则只剩 "Network error: null" 无法定位。
+      print('❌ [GLM] DioException: ${e.type} - ${e.message} - error: ${e.error}');
       if (e.response != null) {
         print('❌ [GLM] 响应状态码: ${e.response?.statusCode}');
         print('❌ [GLM] 响应数据: ${e.response?.data}');
@@ -293,7 +311,8 @@ class ZhipuGLMProvider implements AIProvider<String, String> {
       case DioExceptionType.connectionError:
         return 'Connection error: ${e.message}';
       default:
-        return 'Network error: ${e.message}';
+        // message 为 null 时退回底层异常文本，避免只看到 "Network error: null"。
+        return 'Network error: ${e.message ?? e.error ?? '未知原因'}';
     }
   }
 }

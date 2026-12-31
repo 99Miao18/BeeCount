@@ -5,12 +5,11 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Bundle
 import android.util.Log
 import android.widget.RemoteViews
 import es.antonborri.home_widget.HomeWidgetProvider
-import java.io.File
 
 /**
  * 最近交易小组件(中/大两档)。
@@ -26,10 +25,6 @@ import java.io.File
 open class BeeCountRecentWidgetProvider : HomeWidgetProvider() {
     companion object {
         private const val TAG = "BeeCountRecentWidget"
-
-        // 阈值取自 widget_spec.dart 的 logicalSize:medium(364x169) 与
-        // large(364x382) 高度的中点,只是粗略分档,不代表精确换算。
-        private const val HEIGHT_BREAKPOINT_MEDIUM_LARGE_DP = 275
     }
 
     override fun onUpdate(
@@ -42,29 +37,11 @@ open class BeeCountRecentWidgetProvider : HomeWidgetProvider() {
         appWidgetIds.forEach { widgetId ->
             try {
                 Log.d(TAG, "Updating widget $widgetId")
-                val imageKey = resolveImageKey(appWidgetManager, widgetId)
+                val imageKey = resolveImageKey(context, appWidgetManager, widgetId)
                 Log.d(TAG, "Widget $widgetId resolved image key: $imageKey")
 
                 val views = RemoteViews(context.packageName, R.layout.recent_widget).apply {
-                    val imagePath = widgetData.getString(imageKey, null)
-                    Log.d(TAG, "Image path from SharedPreferences: $imagePath")
-
-                    if (imagePath != null) {
-                        val file = File(imagePath)
-                        Log.d(TAG, "File exists: ${file.exists()}, size: ${if (file.exists()) file.length() else 0}")
-
-                        val bitmap = BitmapFactory.decodeFile(imagePath)
-                        if (bitmap != null) {
-                            Log.d(TAG, "Bitmap decoded successfully: ${bitmap.width}x${bitmap.height}")
-                            setImageViewBitmap(R.id.widget_image, bitmap)
-                        } else {
-                            Log.e(TAG, "Failed to decode bitmap from file")
-                            setImageViewResource(R.id.widget_image, R.mipmap.ic_launcher)
-                        }
-                    } else {
-                        Log.w(TAG, "No image path for key $imageKey, showing placeholder")
-                        setImageViewResource(R.id.widget_image, R.mipmap.ic_launcher)
-                    }
+                    setWidgetArtwork(context, widgetData, imageKey)
 
                     // 整块点击 → 明细页。第一版不分区。
                     // TODO: 点单笔交易跳转到该笔详情是二期优化,需要按行分区深链
@@ -90,23 +67,21 @@ open class BeeCountRecentWidgetProvider : HomeWidgetProvider() {
         }
     }
 
-    /**
-     * 按当前 widget 实际尺寸(`OPTION_APPWIDGET_MIN_HEIGHT`)判定 medium/large
-     * 档位,选择对应的图片 key。拿不到尺寸信息(选项缺失或为 0)时退化为
-     * medium。
-     */
-    private fun resolveImageKey(appWidgetManager: AppWidgetManager, widgetId: Int): String {
-        val options = appWidgetManager.getAppWidgetOptions(widgetId)
-        val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+    override fun onAppWidgetOptionsChanged(
+        context: Context, manager: AppWidgetManager, id: Int, newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, manager, id, newOptions)
+        onUpdate(context, manager, intArrayOf(id))
+    }
 
-        if (minHeight <= 0) {
-            return "widget_recent_medium"
-        }
-        return if (minHeight >= HEIGHT_BREAKPOINT_MEDIUM_LARGE_DP) {
-            "widget_recent_large"
-        } else {
-            "widget_recent_medium"
-        }
+    private fun resolveImageKey(context: Context, manager: AppWidgetManager, widgetId: Int): String {
+        val options = manager.getAppWidgetOptions(widgetId)
+        val largeBreakpointDp = context.resources.getInteger(R.integer.widget_large_artwork_breakpoint_dp)
+        return recentArtworkKey(
+            minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT),
+            largeBreakpointDp = largeBreakpointDp,
+            largeByDefault = this is BeeCountRecentLargeWidgetProvider
+        )
     }
 
     private fun createLaunchIntentWithDeepLink(context: Context, url: String): Intent {
@@ -119,4 +94,14 @@ open class BeeCountRecentWidgetProvider : HomeWidgetProvider() {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         return intent
     }
+}
+
+internal fun recentArtworkKey(
+    minHeight: Int,
+    largeBreakpointDp: Int,
+    largeByDefault: Boolean
+): String = when {
+    minHeight <= 0 -> if (largeByDefault) "widget_recent_large" else "widget_recent_medium"
+    minHeight >= largeBreakpointDp -> "widget_recent_large"
+    else -> "widget_recent_medium"
 }

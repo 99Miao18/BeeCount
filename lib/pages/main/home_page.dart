@@ -18,11 +18,13 @@ import '../shared/pickers/wheel_date_picker.dart';
 import 'home/bindings/transaction_list.dart';
 import '../transaction/search_page.dart';
 import '../ai/ai_chat_page.dart';
+import '../ai/task_center/ai_task_center_page.dart';
 import '../../l10n/app_localizations.dart';
 import '../../utils/month_range.dart';
 import '../../services/export/share_poster_service.dart';
 import '../report/annual_report_page.dart';
 import '../calendar/calendar_page.dart';
+import '../cloud/beecount_cloud_sync_page.dart';
 import '../shared/selectors/ledger_picker_sheet.dart';
 import 'ledgers_page_new.dart';
 import '../../providers/shared_ledger_providers.dart';
@@ -191,12 +193,15 @@ class _HomePageState extends ConsumerState<HomePage> {
       case 'calendar':
         Navigator.push(
             context, MaterialPageRoute(builder: (_) => const CalendarPage()));
+      case 'ai-tasks':
+        Navigator.push(context,
+            MaterialPageRoute(builder: (_) => const AiTaskCenterPage()));
       case 'annual':
         Navigator.push(
             context,
             MaterialPageRoute(
                 builder: (_) =>
-                    AnnualReportPage(initialYear: DateTime.now().year)));
+                    const AnnualReportPage()));
       case 'share':
         SharePosterService.showPosterCarouselPreview(context,
             year: month.year, month: month.month);
@@ -295,7 +300,13 @@ class _HomePageState extends ConsumerState<HomePage> {
                 MaterialPageRoute(
                     builder: (_) => AnnualReportPage(initialYear: year))),
             onBudget: () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const BudgetPage()))),
+                MaterialPageRoute(builder: (_) => const BudgetPage())),
+            onCloudVersion: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => const BeeCountCloudSyncPage())),
+            onAiTasks: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => const AiTaskCenterPage()))),
         journal: HomeJournalFrame(
             key: _journalFrameKey,
             initialPreview: initialPreview?.preview,

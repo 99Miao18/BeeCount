@@ -41,7 +41,7 @@ enum AppLinkAction {
   newTransaction,
 
   /// 打开指定页面（净资产/预算/最近交易明细），配合小组件点击深链使用：
-  /// `beecount://open?page=assets|budget|detail`
+  /// `beecount://open?page=assets|budget|detail|statistics|transactions`
   open,
 
   /// 未知
@@ -74,9 +74,12 @@ class AddTransactionParams {
   /// 混淆。
   final int? categoryId;
 
-  /// [AppLinkAction.open] 深链的目标页面标识（`assets`/`budget`/`detail`），
+  /// [AppLinkAction.open] 深链的目标页面标识（`assets`/`budget`/`detail`/`ai_tasks`），
   /// 仅该 action 使用。
   final String? page;
+
+  /// [AppLinkAction.open] 打开 `ai_tasks` 时可选聚焦的任务 ID。
+  final String? taskId;
 
   const AddTransactionParams({
     required this.amount,
@@ -90,6 +93,7 @@ class AddTransactionParams {
     this.silent = false,
     this.categoryId,
     this.page,
+    this.taskId,
   });
 
   factory AddTransactionParams.fromQueryParams(Map<String, String> params) {
@@ -163,7 +167,7 @@ class AppLinkResult {
 /// - beecount://new?type=expense&category=12 - 手动记账并预填分类（小组件
 ///   「快速记账」点分类格用，category 为分类 id）
 /// - beecount://add?amount=100&type=expense&category=餐饮 - 自动记账
-/// - beecount://open?page=assets|budget|detail - 打开指定页面（小组件点击
+/// - beecount://open?page=assets|budget|detail|statistics|transactions - 打开指定页面（小组件点击
 ///   净资产/预算/最近交易卡片用）
 /// - beecount://auto-billing?text=... - 文本自动记账（兼容旧版）
 /// - beecount://quick-billing - 快速记账（兼容旧版）
@@ -272,6 +276,13 @@ class AppLinkService {
     }
   }
 
+  /// Targets represented by pages already mounted in the main tab shell.
+  static int? mainTabForOpenPage(String? page) => switch (page) {
+        'detail' || 'transactions' => 0,
+        'statistics' => 1,
+        _ => null,
+      };
+
   /// 解析 URI 获取动作类型
   static AppLinkAction parseAction(Uri uri) {
     final host = uri.host.toLowerCase();
@@ -349,12 +360,20 @@ class AppLinkService {
 
       case AppLinkAction.open:
         final page = queryParams['page'] ?? '';
-        logger.info('AppLink', '打开页面: page=$page');
+        final taskId = queryParams['taskId'];
+        logger.info('AppLink', '打开页面: page=$page, taskId=$taskId');
         if (page.isEmpty) {
           logger.warning('AppLink', 'open 未提供 page 参数');
           return AppLinkResult.failure(_l10n.appLinkNoTargetPage);
         }
-        onNavigate?.call(AppLinkAction.open, params: AddTransactionParams(amount: 0, page: page));
+        onNavigate?.call(
+          AppLinkAction.open,
+          params: AddTransactionParams(
+            amount: 0,
+            page: page,
+            taskId: taskId,
+          ),
+        );
         return AppLinkResult.success(message: _l10n.appLinkOpenPage(page));
 
       case AppLinkAction.autoBilling:

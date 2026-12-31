@@ -31,6 +31,15 @@ class BillInfo {
   /// 分类名称(从用户分类列表中匹配,或 AI 自行命名)
   final String? category;
 
+  /// 分类在**当前账本可记账列表**里的序号（1 开始，按 type 对应的那张表）。
+  ///
+  /// 为什么要有它：靠名字匹配时模型容易被 few-shot 示例带偏（回「咖啡」「餐饮」
+  /// 这种账本里并不存在的叫法），再被字符串匹配降级成「未分类」。序号是确定性
+  /// 引用 —— 模型只要数对位置，本地就能精确落到那一行，不依赖它是否"记得"名字。
+  ///
+  /// 与 [category] 并存：序号优先；没有序号才回退名字匹配。
+  final int? categoryIndex;
+
   /// 收入/支出/转账
   final BillType? type;
 
@@ -61,6 +70,7 @@ class BillInfo {
     this.time,
     this.note,
     this.category,
+    this.categoryIndex,
     this.type,
     this.account,
     this.fromAccount,
@@ -84,6 +94,7 @@ class BillInfo {
     DateTime? time,
     String? note,
     String? category,
+    int? categoryIndex,
     BillType? type,
     String? account,
     String? fromAccount,
@@ -98,6 +109,7 @@ class BillInfo {
       time: time ?? this.time,
       note: note ?? this.note,
       category: category ?? this.category,
+      categoryIndex: categoryIndex ?? this.categoryIndex,
       type: type ?? this.type,
       account: account ?? this.account,
       fromAccount: fromAccount ?? this.fromAccount,
@@ -127,6 +139,8 @@ class BillInfo {
       time: _parseTime(json['time']),
       note: json['note'] as String? ?? json['merchant'] as String?,
       category: json['category'] as String?,
+      categoryIndex: _parseIndex(
+          json['category_index'] ?? json['categoryIndex']),
       type: _parseBillType(json['type']),
       account: json['account'] as String?,
       fromAccount:
@@ -145,6 +159,7 @@ class BillInfo {
         'time': time?.toIso8601String(),
         'note': note,
         'category': category,
+        'category_index': categoryIndex,
         'type': type?.name,
         'account': account,
         'from_account': fromAccount,
@@ -154,6 +169,13 @@ class BillInfo {
         'ledgerId': ledgerId,
         'confidence': confidence,
       };
+
+  /// 解析分类序号:兼容 int / 数字字符串;1 起算,越界或非法一律 null。
+  static int? _parseIndex(dynamic value) {
+    final raw = value is int ? value : int.tryParse('${value ?? ''}'.trim());
+    if (raw == null || raw < 1 || raw > 500) return null;
+    return raw;
+  }
 
   /// 解析数值字段,兼容 `num` 与字符串(部分模型把 amount 输出成 `"-800.00"`,
   /// 甚至带千分位 `"1,234.50"`)。无法解析返回 null,交由上层兜底/丢弃。

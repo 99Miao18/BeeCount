@@ -9,8 +9,10 @@ import 'detail/widgets/tag_detail_sections.dart';
 import '../../providers.dart';
 import '../../providers/budget_providers.dart';
 import '../../services/billing/post_processor.dart';
+import '../../services/project/project_tags.dart';
 import '../../utils/category_utils.dart';
 import '../../utils/month_range.dart';
+import '../project/project_edit_sheet.dart';
 import '../shared/pickers/wheel_date_picker.dart';
 import '../transaction/category_detail_page.dart';
 import '../transaction/transaction_editor_page.dart';
@@ -55,6 +57,14 @@ class _TagDetailPageState extends ConsumerState<TagDetailPage> {
   }
 
   Future<void> _edit(db.Tag tag) async {
+    // 项目走项目编辑面板（带「头像」入口）；普通标签仍走标签编辑页。
+    // 之前统一进 TagEditPage，导致从项目详情点编辑时找不到头像设置，看起来像
+    // "已建好的项目不能加头像"。
+    if (ProjectTags.isProject(tag.name)) {
+      await ProjectEditSheet.show(context, project: tag);
+      if (mounted) _refresh();
+      return;
+    }
     await Navigator.push(context,
         MaterialPageRoute<void>(builder: (_) => TagEditPage(tag: tag)));
     if (mounted) _refresh();
@@ -63,9 +73,16 @@ class _TagDetailPageState extends ConsumerState<TagDetailPage> {
   Future<void> _deleteTag(db.Tag tag) async {
     if (_deleting) return;
     final l = AppLocalizations.of(context);
+    // 项目 = 带前缀的标签（ProjectTags），删除文案要说"项目"，否则用户会以为
+    // 自己在删标签、进而担心账单受影响。
+    final isProject = ProjectTags.isProject(tag.name);
     final confirmed = await showBeeConfirm(context,
-        title: l.tagDeleteConfirmTitle,
-        message: l.tagDeleteConfirmMessage(tag.name),
+        title:
+            isProject ? l.projectDeleteConfirmTitle : l.tagDeleteConfirmTitle,
+        message: isProject
+            ? l.projectDeleteConfirmMessage(
+                ProjectTags.displayName(tag.name))
+            : l.tagDeleteConfirmMessage(tag.name),
         confirmLabel: l.commonDelete,
         cancelLabel: l.commonCancel,
         danger: true);
@@ -95,7 +112,7 @@ class _TagDetailPageState extends ConsumerState<TagDetailPage> {
       if (transaction == null || transaction.ledgerId != sourceLedgerId) {
         throw StateError('Transaction scope changed');
       }
-      await repo.deleteTransaction(id);
+      await repo.deleteTransactionToTrash(id);
       await PostProcessor.sync(ref, ledgerId: sourceLedgerId);
       ref.invalidate(countsForLedgerProvider(sourceLedgerId));
       ref.read(statsRefreshProvider.notifier).state++;
@@ -144,7 +161,9 @@ class _TagDetailPageState extends ConsumerState<TagDetailPage> {
     return V4PageScaffold(
         body: Column(children: [
       BeePageHeader(
-          title: l.tagDetailTitle,
+          title: ProjectTags.isProject(tag.valueOrNull?.name)
+              ? l.projectTitle
+              : l.tagDetailTitle,
           leading: const BackButton(),
           actions: [
             BeeIconButton(
@@ -182,6 +201,7 @@ class _TagDetailPageState extends ConsumerState<TagDetailPage> {
       const SizedBox(height: 8),
       Expanded(
           child: tag.when(
+              skipLoadingOnReload: true,
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (_, __) => Center(
                   child: BeeStatus(

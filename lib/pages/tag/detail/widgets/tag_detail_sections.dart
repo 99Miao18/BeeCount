@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../data/db.dart' as db;
 import '../../../../l10n/app_localizations.dart';
 import '../../../../providers.dart';
+import '../../../../services/project/project_tags.dart';
+import '../../../project/widgets/project_avatar_thumb.dart';
 import '../../../../utils/category_utils.dart';
 import '../../../../utils/currencies.dart';
 import '../../../../utils/format_money.dart';
@@ -63,14 +65,21 @@ class TagDetailSections extends ConsumerWidget {
       for (final row in rows)
         if (row.category != null) row.category!.id: row.category!
     };
+    final breakdownCategories = <int, db.Category>{};
     final breakdown = <int, ({double amount, int count})>{};
     for (final row in rows) {
-      if (row.category == null ||
+      final category = row.category;
+      if (category == null ||
           row.t.type != 'expense' ||
           row.t.excludeFromStats) {
         continue;
       }
-      final id = row.category!.id, old = breakdown[row.category!.id];
+      final parent = category.level == 2
+          ? resource?.categories[category.parentId]
+          : null;
+      final group = parent ?? category;
+      final id = group.id, old = breakdown[group.id];
+      breakdownCategories[id] = group;
       breakdown[id] = (
         amount: (old?.amount ?? 0) + (projection?.amounts[row.t.id] ?? 0),
         count: (old?.count ?? 0) + 1
@@ -95,17 +104,26 @@ class TagDetailSections extends ConsumerWidget {
     final header =
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       BeeResourceHero(
-          title: tag.name,
+          title: ProjectTags.displayName(tag.name),
           titleWidget: Align(
               alignment: Alignment.centerLeft,
               child: BeeTag(
-                  tag: BeeTagData('${tag.id}', tag.name, color),
+                  tag: BeeTagData('${tag.id}',
+                      ProjectTags.displayName(tag.name), color),
                   compact: true)),
           caption: allLedgers ? l.syncHealthGroupAll : book?.name ?? '',
           icon: BeeLineIcon('Tag', color: color),
           amountLabel: l.tagDetailTotalExpense,
           amount: totals == null ? '—' : number(totals.expense),
           prefix: hide || totals == null || !complete ? '' : symbol,
+          // 项目头像：只在项目页显示，放在金额右侧的空白处（非项目标签不传）。
+          trailing: ProjectTags.avatarIdOf(tag.name) == null
+              ? null
+              : ProjectAvatarThumb(
+                  fileId: ProjectTags.avatarIdOf(tag.name),
+                  size: 72,
+                  radius: 18,
+                  fallback: const SizedBox.shrink()),
           metrics: [
             BeeResourceMetric(
                 label: l.tagDetailTotalIncome,
@@ -143,16 +161,16 @@ class TagDetailSections extends ConsumerWidget {
                   BeeResourceBreakdownItem(
                       id: '$id',
                       label: CategoryUtils.getDisplayName(
-                          categories[id]!.name, context,
-                          kind: categories[id]!.kind),
+                          breakdownCategories[id]!.name, context,
+                          kind: breakdownCategories[id]!.kind),
                       amount: money(breakdown[id]!.amount),
                       detail: l.tagTransactionCount(breakdown[id]!.count),
                       fraction: hide || !complete || expense == 0
                           ? 0
                           : breakdown[id]!.amount / expense,
                       icon: RecordingCategoryIcon(
-                          category: categories[id]!, size: 18))
-              ], onSelected: (id) => onCategory(categories[int.parse(id)]!))
+                          category: breakdownCategories[id]!, size: 18))
+              ], onSelected: (id) => onCategory(breakdownCategories[int.parse(id)]!))
             ])),
       ],
       const SizedBox(height: 12),
@@ -160,11 +178,13 @@ class TagDetailSections extends ConsumerWidget {
           title: l.tagDetailTransactionList,
           count: totals == null ? '—' : l.tagTransactionCount(totals.count),
           actions: const []),
-      if (data.isLoading)
+      if (data.isLoading && resource == null)
         const Padding(
             padding: EdgeInsets.all(24),
             child: Center(child: CircularProgressIndicator())),
-      if (!data.isLoading && !data.hasError && rows.isEmpty)
+      if (!(data.isLoading && resource == null) &&
+          !data.hasError &&
+          rows.isEmpty)
         BeeEmptyState(
             title: l.tagDetailNoTransactions,
             message: l.tagDetailNoTransactionsHint),

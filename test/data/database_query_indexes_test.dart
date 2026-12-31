@@ -20,6 +20,18 @@ const _queryIndexes = {
   'idx_budgets_category',
   'idx_budgets_ledger_type',
   'idx_transactions_ledger_happened_at',
+  'idx_transactions_category_id',
+  'idx_transactions_account_id',
+  'idx_transactions_to_account_id',
+  'idx_transactions_recurring_id',
+  'idx_transactions_category_sync_override',
+  'idx_categories_parent_id',
+  'idx_local_changes_pending',
+  'idx_attachments_file_name',
+  'idx_messages_conversation_created_at',
+  'idx_conversations_ledger_id',
+  'idx_recurring_transactions_ledger_id',
+  'idx_tx_tag_overrides_tag_sync_id',
 };
 
 Future<Map<String, String>> _indexes(BeeDatabase db) async => {
@@ -87,13 +99,37 @@ Future<void> _expectIndexedPlans(BeeDatabase db) async {
       'SELECT * FROM transactions WHERE ledger_id=7 ORDER BY happened_at DESC');
   expect(home, contains('idx_transactions_ledger_happened_at'));
   expect(home, isNot(contains('TEMP B-TREE')));
+  expect(
+      await plan('SELECT COUNT(*) FROM transactions WHERE category_id=9'),
+      contains('idx_transactions_category_id'));
+  expect(
+      await plan('SELECT COUNT(*) FROM transactions WHERE account_id=8'),
+      contains('idx_transactions_account_id'));
+  expect(
+      await plan('SELECT * FROM categories WHERE parent_id=9'),
+      contains('idx_categories_parent_id'));
+  final messages = await plan(
+      'SELECT * FROM messages WHERE conversation_id=1 ORDER BY created_at');
+  expect(messages, contains('idx_messages_conversation_created_at'));
+  expect(messages, isNot(contains('TEMP B-TREE')));
+  expect(
+      await plan('SELECT id FROM conversations WHERE ledger_id=7'),
+      contains('idx_conversations_ledger_id'));
+  expect(
+      await plan('SELECT * FROM recurring_transactions WHERE ledger_id=7'),
+      contains('idx_recurring_transactions_ledger_id'));
+  expect(
+      await plan('SELECT * FROM transaction_tag_overrides '
+          "WHERE tag_sync_id='tag-sync-1'"),
+      contains('idx_tx_tag_overrides_tag_sync_id'));
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  test('fresh v33 has query indexes and avoids relation scans and home sort',
+  test(
+      'fresh database has query indexes and avoids relation scans and home sort',
       () async {
     final db = BeeDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
@@ -106,13 +142,13 @@ void main() {
     expect(
         (await db.customSelect('PRAGMA user_version').getSingle())
             .read<int>('user_version'),
-        33);
+        db.schemaVersion);
     await _seed(db);
     await _expectIndexedPlans(db);
   });
 
   test(
-      'existing v33 missing indexes repairs all rows and repeated opens are '
+      'existing database missing indexes repairs all rows and repeated opens are '
       'idempotent', () async {
     final dir = await Directory.systemTemp.createTemp('beecount-indexes-');
     addTearDown(() => dir.delete(recursive: true));
@@ -123,7 +159,10 @@ void main() {
       await db.customStatement('DROP INDEX "$name"');
     }
     final original = await _values(db);
-    expect(original.length, 31);
+    expect(
+        original.keys,
+        containsAll(
+            ['transactions', 'local_changes', 'pending_transaction_moves']));
     expect(
         (await _indexes(db)).keys.toSet().intersection(_queryIndexes), isEmpty);
     await db.close();
@@ -136,7 +175,7 @@ void main() {
         expect(
             (await db.customSelect('PRAGMA user_version').getSingle())
                 .read<int>('user_version'),
-            33);
+            db.schemaVersion);
         final indexes = await _indexes(db);
         expect(indexes.keys, containsAll(_queryIndexes));
         if (firstIndexes != null) expect(indexes, firstIndexes);
@@ -158,6 +197,39 @@ void main() {
     final original = await _values(db);
     final oldIndexes = await _indexes(db);
     await db.customStatement('DROP INDEX idx_transactions_ledger_happened_at');
+    await db.customStatement('DROP INDEX idx_transactions_category_id');
+    await db.customStatement('DROP INDEX idx_transactions_account_id');
+    await db.customStatement('DROP INDEX idx_transactions_to_account_id');
+    await db.customStatement('DROP INDEX idx_transactions_recurring_id');
+    await db.customStatement('DROP INDEX idx_transactions_category_sync_override');
+    await db.customStatement('DROP INDEX idx_categories_parent_id');
+    await db.customStatement('DROP INDEX idx_local_changes_pending');
+    await db.customStatement('DROP INDEX idx_attachments_file_name');
+    await db.customStatement('DROP INDEX idx_messages_conversation_created_at');
+    await db.customStatement('DROP INDEX idx_conversations_ledger_id');
+    await db.customStatement('DROP INDEX idx_recurring_transactions_ledger_id');
+    await db.customStatement('DROP INDEX idx_tx_tag_overrides_tag_sync_id');
+    await db.customStatement('DROP INDEX idx_local_changes_entity');
+    for (final column in [
+      'operation_id',
+      'write_micros',
+      'wire_json',
+      'deferred_json',
+      'confirmed_change_id',
+      'receipt_scope'
+    ]) {
+      await db.customStatement('ALTER TABLE local_changes DROP COLUMN $column');
+    }
+    for (final column in [
+      'cloud_handoff_key',
+      'cloud_handoff_scope',
+      'cloud_rule_id',
+      'cloud_handoff_issue'
+    ]) {
+      await db.customStatement(
+          'ALTER TABLE recurring_transactions DROP COLUMN $column');
+    }
+    await db.customStatement('DROP TABLE pending_transaction_moves');
     await db.customStatement('DROP TABLE agent_memory_fts');
     for (final table in [
       'agent_tool_calls',
@@ -177,7 +249,7 @@ void main() {
       expect(
           (await db.customSelect('PRAGMA user_version').getSingle())
               .read<int>('user_version'),
-          33);
+          db.schemaVersion);
       await _expectIndexedPlans(db);
     } finally {
       await db.close();

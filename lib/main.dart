@@ -26,6 +26,7 @@ import 'providers/credit_card_reminder_providers.dart';
 import 'services/platform/screenshot_monitor_service.dart';
 import 'services/platform/image_share_handler_service.dart';
 import 'services/platform/app_link_service.dart';
+import 'services/ai/task_center/ai_task_providers.dart';
 import 'services/system/logger_service.dart';
 import 'l10n/app_localizations.dart';
 import 'widget/widget_manager.dart';
@@ -34,9 +35,6 @@ import 'package:app_links/app_links.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
-
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 /// 全局 navigator key — 给 service 层(没有 BuildContext)push 路由使用。
 /// 当前用途:BeeCount Cloud 登录拿到 requires_2fa 时弹出 [Login2FAChallengeView]。
@@ -52,6 +50,13 @@ Future<void> runBeeCount({PremiumSkins? premiumSkins}) async {
   // 而不是请求系统给状态栏刷色 —— 后者在部分 OEM(华为 EMUI/鸿蒙)上会被无视,
   // 导致 header 背景无法渗透到状态栏。iOS 本来就是全屏布局,不受影响。
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+
+  // 全 App 只有竖屏布局（没有任何横屏适配代码）。横过来时记账页高度不足以
+  // 塞下「金额卡 + 分类 + 键盘 + 按钮」，会画出 RenderFlex overflow 的黄黑
+  // 斜条纹。这里连同 Manifest 的 screenOrientation 一起锁竖屏，双保险：
+  // Manifest 负责系统层，这里负责 OEM 强制旋转/开发者选项的覆盖。
+  await SystemChrome.setPreferredOrientations(
+      [DeviceOrientation.portraitUp]);
 
   // 初始化日志系统（确保原生日志桥接就绪）
   logger.info('App', '应用启动，日志系统已初始化');
@@ -92,18 +97,14 @@ Future<void> runBeeCount({PremiumSkins? premiumSkins}) async {
   }
 
   // 创建全局ProviderContainer（需要在周期交易生成之前创建，因为需要使用 repositoryProvider）
-  // observers 必须挂在这里(根容器):无 override 的全局 provider 元素都挂载
-  // 于根容器,riverpod 只通知元素所属容器的 observers;历史上挂在下面
-  // ProviderScope(parent: ...) 子作用域上,didUpdateProvider 从未被回调,
-  // _WidgetUpdateObserver 一直是死代码(2026-07 review 发现)——启动预热/
-  // 切账本触发的小组件渲染全靠它,必须真正生效。
   final container = ProviderContainer(
-    observers: const [_WidgetUpdateObserver()],
     overrides: [
       if (premiumSkins != null)
         premiumSkinsProvider.overrideWith((_) => premiumSkins),
     ],
   );
+
+  listenForAppWidgetUpdates(container);
 
   // 初始化应用模式（需要在生成重复交易之前，确保模式正确）
   // 直接从 SharedPreferences 读取并设置到 appModeProvider
@@ -157,68 +158,10 @@ Future<void> runBeeCount({PremiumSkins? premiumSkins}) async {
     return await Login2FAChallengeDialog.show(ctx, request);
   };
 
-  // 启动一次性磁盘孤立文件 GC(attachments / attachment_thumbs / custom_icons),
-  // 清理历史版本遗留的文件。标志位 SharedPreferences 保证只跑一次。后台异步
-  // 执行,失败不致命。
-  unawaited(_runOrphanFileGcOnce(container));
-
-  runApp(ProviderScope(
-    parent: container,
+  runApp(UncontrolledProviderScope(
+    container: container,
     child: const MainApp(),
   ));
-}
-
-/// Provider observer to update widget on app start
-class _WidgetUpdateObserver extends ProviderObserver {
-  const _WidgetUpdateObserver();
-  @override
-  void didUpdateProvider(
-    ProviderBase provider,
-    Object? previousValue,
-    Object? newValue,
-    ProviderContainer container,
-  ) {
-    // Update widget when current ledger is loaded
-    if (provider == currentLedgerIdProvider && newValue != null) {
-      _updateWidgetOnStart(container);
-    }
-  }
-
-  void _updateWidgetOnStart(ProviderContainer container) async {
-    try {
-      // 先等主币种从 prefs 恢复完成再取值:本回调由 currentLedgerIdProvider
-      // 首次赋值触发,与 baseCurrencyInitProvider 的异步恢复是并行的两条链,
-      // 不等的话可能读到 StateProvider 的默认 'CNY',把净资产系列首轮渲成
-      // 错误的 ¥ 符号,要到下一次触发才纠正(2026-07 用户实机反馈)。
-      await container.read(baseCurrencyInitProvider.future);
-      final repository = container.read(repositoryProvider);
-      final ledgerId = container.read(currentLedgerIdProvider);
-      final primaryColor = container.read(primaryColorProvider);
-      final redForIncome = container.read(incomeExpenseColorSchemeProvider);
-      final baseCurrency = container.read(baseCurrencyProvider);
-      // 没有 BuildContext,靠 languageProvider 还原当前 App 语言(见
-      // widget_manager.dart resolveWidgetLocalizations 文档)。
-      final locale = container.read(languageProvider);
-
-      final widgetManager = WidgetManager();
-      await widgetManager.updateAllWidgetsLocalized(
-        repository,
-        ledgerId,
-        primaryColor,
-        explicitLocale: locale,
-        redForIncome: redForIncome,
-        baseCurrency: baseCurrency,
-        // 预热:启动 / 切账本时把全部类型×尺寸的图渲染齐,这样用户随后往桌面
-        // 添加任何一种小组件都立刻有图可显,不用等下一次 App 内触发渲染
-        // (「添加小组件后得等一会」的修复;高频数据变化触发仍只渲已安装)。
-        warmUpAllSpecs: true,
-      );
-
-      logger.info('App', '小组件数据已更新(全目录预热)');
-    } catch (e) {
-      logger.warning('App', '更新小组件失败（可能在不支持的平台上运行）: $e');
-    }
-  }
 }
 
 /// 恢复用户之前设置的记账提醒
@@ -376,6 +319,8 @@ void _setupUrlListener(ProviderContainer container) {
       }
       if (action == AppLinkAction.open && params != null) {
         container.read(pendingOpenPageProvider.notifier).state = params.page;
+        container.read(pendingOpenTaskIdProvider.notifier).state =
+            params.taskId;
       }
       container.read(pendingAppLinkActionProvider.notifier).state = action;
     };
@@ -431,10 +376,28 @@ void _setupUrlListener(ProviderContainer container) {
       }
     }
 
-    // app 变 ready 时,flush 冷启动期间暂存的 URL
+    // app 变 ready 时,flush 冷启动期间暂存的 URL，并恢复 AI 任务中心中断队列
     container.listen<AppInitState>(appInitStateProvider, (prev, next) {
-      if (next == AppInitState.ready) flushPendingUris();
+      if (next == AppInitState.ready) {
+        flushPendingUris();
+        unawaited(container.read(aiTaskNotificationsProvider).ensureInitialized());
+        unawaited(container
+            .read(aiTaskQueueServiceProvider)
+            .recoverInterruptedOnStartup());
+      }
     });
+
+    // 任务中心系统通知点击 → 路由到同一套 Deep Link 分发管道
+    container.read(aiTaskNotificationPayloadHandlerProvider.notifier).state =
+        (payload) {
+      final uri = Uri.tryParse(payload);
+      if (uri == null) return;
+      if (isAppReady()) {
+        dispatch(uri);
+      } else {
+        pendingUris.add(uri);
+      }
+    };
 
     // 监听URL(冷启动初始链接 + 应用在后台时的后续链接都走这里)
     appLinks.uriLinkStream.listen((uri) {
@@ -639,117 +602,5 @@ class MainApp extends ConsumerWidget {
         },
       ),
     );
-  }
-}
-
-/// 一次性磁盘孤立文件清理 —— 清历史版本遗留的:
-///   - `attachments/*.jpg` + `attachment_thumbs/*.jpg`:历史 sync pull 删交易时
-///     只删表行不清磁盘,或者用户端在某版本之前没有完整清理的附件
-///   - `custom_icons/*.png`:旧版 deleteCategory 只删分类行,customIconPath 指向
-///     的本地图标文件遗留
-///
-/// SharedPreferences 标志位 `orphan_file_gc_v1_done` 保证只跑一次。失败全部
-/// try/catch 吞掉 —— 这是 nice-to-have,不应 block app 启动。
-Future<void> _runOrphanFileGcOnce(ProviderContainer container) async {
-  try {
-    final prefs = await SharedPreferences.getInstance();
-    const flagKey = 'orphan_file_gc_v1_done';
-    if (prefs.getBool(flagKey) == true) return;
-
-    final db = container.read(databaseProvider);
-
-    // 给主线程让路,启动关键路径先跑完
-    await Future.delayed(const Duration(seconds: 3));
-
-    var attCleaned = 0;
-    var thumbCleaned = 0;
-    var iconCleaned = 0;
-
-    // --- attachments / attachment_thumbs ---
-    try {
-      final appDir = await getApplicationDocumentsDirectory();
-      final attDir = Directory('${appDir.path}/attachments');
-      if (await attDir.exists()) {
-        final usedNames = <String>{
-          for (final row in await db.select(db.transactionAttachments).get())
-            row.fileName,
-        };
-        await for (final entity in attDir.list()) {
-          if (entity is! File) continue;
-          final name = p.basename(entity.path);
-          if (!usedNames.contains(name)) {
-            try {
-              await entity.delete();
-              attCleaned++;
-            } catch (e) {
-              logger.warning('OrphanGC', 'unlink attachment failed $name: $e');
-            }
-          }
-        }
-      }
-
-      final cacheDir = await getTemporaryDirectory();
-      final thumbDir = Directory('${cacheDir.path}/attachment_thumbs');
-      if (await thumbDir.exists()) {
-        // 缩略图命名规则:`<basename(fileName)>_thumb.jpg`
-        final usedThumbNames = <String>{
-          for (final row in await db.select(db.transactionAttachments).get())
-            '${p.basenameWithoutExtension(row.fileName)}_thumb.jpg',
-        };
-        await for (final entity in thumbDir.list()) {
-          if (entity is! File) continue;
-          final name = p.basename(entity.path);
-          if (!usedThumbNames.contains(name)) {
-            try {
-              await entity.delete();
-              thumbCleaned++;
-            } catch (_) {/* best effort */}
-          }
-        }
-      }
-    } catch (e, st) {
-      logger.warning('OrphanGC', 'attachment scan failed: $e\n$st');
-    }
-
-    // --- custom_icons ---
-    try {
-      final appDir = await getApplicationDocumentsDirectory();
-      final iconDir = Directory('${appDir.path}/custom_icons');
-      if (await iconDir.exists()) {
-        final usedIconNames = <String>{};
-        final categoryRows = await (db.select(db.categories)
-              ..where((c) => c.customIconPath.isNotNull()))
-            .get();
-        for (final row in categoryRows) {
-          final cp = row.customIconPath;
-          if (cp != null && cp.trim().isNotEmpty) {
-            usedIconNames.add(p.basename(cp));
-          }
-        }
-        await for (final entity in iconDir.list()) {
-          if (entity is! File) continue;
-          final name = p.basename(entity.path);
-          if (!usedIconNames.contains(name)) {
-            try {
-              await entity.delete();
-              iconCleaned++;
-            } catch (e) {
-              logger.warning('OrphanGC', 'unlink custom icon failed $name: $e');
-            }
-          }
-        }
-      }
-    } catch (e, st) {
-      logger.warning('OrphanGC', 'custom_icons scan failed: $e\n$st');
-    }
-
-    await prefs.setBool(flagKey, true);
-    logger.info(
-      'OrphanGC',
-      '一次性清理完成 attachments=$attCleaned thumbs=$thumbCleaned icons=$iconCleaned',
-    );
-  } catch (e, st) {
-    // 任何异常都不该影响 app 启动。下次启动还会重试(因为没设 flag)。
-    logger.warning('OrphanGC', '一次性清理异常(会在下次启动重试): $e\n$st');
   }
 }

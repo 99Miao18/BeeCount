@@ -29,14 +29,17 @@ PROJECT = Path(__file__).resolve().parents[2]
 SCENARIOS = {
     'transaction-receipt': 'integration_test/transaction_receipt_live_test.dart',
     'account-balance-trust': 'integration_test/account_balance_trust_live_test.dart',
+    'unified-accounts-overhaul': 'integration_test/unified_accounts_overhaul_live_test.dart',
     'transaction-copy': 'integration_test/transaction_copy_live_test.dart',
     'transaction-move': 'integration_test/transaction_ledger_move_live_test.dart',
     'category-parent': 'integration_test/category_parent_live_test.dart',
+    'parent-category-recording': 'integration_test/parent_category_recording_live_test.dart',
     'category-delete': 'integration_test/category_delete_live_test.dart',
     'web-transaction-images': 'integration_test/web_transaction_images_live_test.dart',
     'mcp-receipt-attachments': 'integration_test/mcp_receipt_attachments_live_test.dart',
     'recurring-consolidation': 'integration_test/recurring_consolidation_live_test.dart',
     'recurring-cloud': 'integration_test/recurring_cloud_live_test.dart',
+    'cloud-version-compatibility': 'integration_test/cloud_version_compatibility_live_test.dart',
 }
 
 
@@ -211,7 +214,9 @@ def prepare_cloud(args, root, run_id, skill_source, skill_identity):
                BOOTSTRAP_ADMIN_PASSWORD=credentials['admin_password'],
                REGISTRATION_ENABLED='true', ALLOW_APP_RW_SCOPES='true',
                BACKUP_SCHEDULER_ENABLED='false', RAG_INDEX_REFRESH_INTERVAL_SECONDS='0',
-               EXCHANGE_RATE_PROXY_ENABLED='false', EMBEDDING_API_KEY='', **paths)
+               EXCHANGE_RATE_PROXY_ENABLED='false', EMBEDDING_API_KEY='',
+               **({'APP_VERSION': '1.11.0'} if manifest.get('scenario') == 'cloud-version-compatibility' else {}),
+               **paths)
     write_json(root / 'cloud-env.json', env)
     manifest['cloud_python'] = str(python)
     migration = (
@@ -256,6 +261,18 @@ async def qa_set_fault(request: Request):
     fault['offline']=bool(body['offline'])
     fault['drop_move_receipt']=bool(body.get('drop_move_receipt', False))
     return {{'offline': fault['offline']}}
+@app.post('/__qa__/version-policy')
+async def qa_set_version_policy(request: Request):
+    body=await request.json()
+    assert body.get('run_id') == {run_id!r}
+    import src.version as _v
+    if 'version' in body and body['version'] is not None:
+        _v.__version__ = str(body['version']).strip()
+    if 'min_app_version' in body and body['min_app_version'] is not None:
+        _v.MIN_APP_VERSION = str(body['min_app_version']).strip()
+    if 'recommended_app_version' in body and body['recommended_app_version'] is not None:
+        _v.RECOMMENDED_APP_VERSION = str(body['recommended_app_version']).strip()
+    return {{'version': _v.__version__, 'min_app_version': _v.MIN_APP_VERSION, 'recommended_app_version': _v.RECOMMENDED_APP_VERSION}}
 @app.get('/__qa__/identity')
 def qa_identity():
     return {{'run_id': {run_id!r}, 'cloud_sha': {sha!r}, 'database_is_isolated': True}}
@@ -384,6 +401,8 @@ def verify_artifact(root, manifest):
 def build(root, manifest, flutter):
     source = snapshot(root, manifest)
     build_args = [flutter, 'build', 'ios', '--debug', '--simulator']
+    if manifest.get('scenario') == 'cloud-version-compatibility':
+        build_args += ['--build-name=4.1.0', '--build-number=410']
     if manifest.get('mode') != 'app-only':
         build_args += ['--target', SCENARIOS[manifest.get('scenario', 'transaction-copy')],
                        f'--dart-define-from-file={root / "defines.json"}']
@@ -538,7 +557,7 @@ def review(root, manifest, cloud_repo=None):
         inside(data, env[key])
     if any((runtime / name).exists() for name in ('.env', '.env.local')):
         raise ValueError('QA runtime must not load local environment files')
-    allowed = {'PATH', 'PYTHONPATH', 'PYTHONDONTWRITEBYTECODE', 'APP_ENV', 'TZ', 'JWT_SECRET',
+    allowed = {'PATH', 'PYTHONPATH', 'PYTHONDONTWRITEBYTECODE', 'APP_ENV', 'APP_VERSION', 'TZ', 'JWT_SECRET',
                'BOOTSTRAP_ADMIN_EMAIL', 'BOOTSTRAP_ADMIN_PASSWORD', 'REGISTRATION_ENABLED',
                'ALLOW_APP_RW_SCOPES', 'BACKUP_SCHEDULER_ENABLED', 'RAG_INDEX_REFRESH_INTERVAL_SECONDS',
                'EXCHANGE_RATE_PROXY_ENABLED', 'EMBEDDING_API_KEY', 'DATA_DIR', 'DATABASE_URL',
@@ -746,8 +765,10 @@ def restart_check(root, manifest, flutter):
     device(manifest)
     source = inside(root, root / 'app-source')
     with (root / 'raw-logs/normal-build.log').open('w') as log:
-        subprocess.run([flutter, 'build', 'ios', '--debug', '--simulator', '--target', 'lib/main.dart'],
-                       cwd=source, stdout=log, stderr=log, check=True)
+        normal_args = [flutter, 'build', 'ios', '--debug', '--simulator', '--target', 'lib/main.dart']
+        if manifest.get('scenario') == 'cloud-version-compatibility':
+            normal_args += ['--build-name=4.1.0', '--build-number=410']
+        subprocess.run(normal_args, cwd=source, stdout=log, stderr=log, check=True)
     manifest['resolved_lock_sha256'] = hashlib.sha256((source / 'pubspec.lock').read_bytes()).hexdigest()
     app = source / 'build/ios/iphonesimulator/Runner.app'
     for bundle, entitlements in [(p, source / 'ios/BeeCountWidgetExtension.entitlements')
@@ -808,6 +829,23 @@ def restart_check(root, manifest, flutter):
                 if actual is None or any(actual[k] != expected[k] for k in ('name', 'type', 'currency', 'initial_balance')):
                     raise ValueError('Normal restart lost synchronized account identity or fields')
         rows = dict(transactions=rows, accounts=accounts)
+    elif manifest.get('scenario') == 'unified-accounts-overhaul':
+        with sqlite3.connect(f'file:{app_db}?mode=ro', uri=True) as db:
+            db.row_factory = sqlite3.Row
+            accounts = [dict(r) for r in db.execute(
+                'SELECT sync_id, name, type, currency, initial_balance, exclude_from_total '
+                'FROM accounts ORDER BY sync_id'
+            )]
+            for expected in report['final_accounts']:
+                actual = next((a for a in accounts if a['sync_id'] == expected['sync_id']), None)
+                if actual is None or any(
+                    actual[k] != expected[k]
+                    for k in ('name', 'type', 'currency', 'initial_balance', 'exclude_from_total')
+                ):
+                    raise ValueError(
+                        f'Normal restart lost synchronized unified account identity or fields: {expected}'
+                    )
+        rows = dict(transactions=rows, accounts=accounts)
     elif manifest.get('scenario') == 'category-delete':
         with sqlite3.connect(f'file:{app_db}?mode=ro', uri=True) as db:
             category_ids = {r[0] for r in db.execute('SELECT sync_id FROM categories WHERE sync_id IS NOT NULL')}
@@ -826,6 +864,32 @@ def restart_check(root, manifest, flutter):
                 if child is None or child['parent_id'] != parent['id'] or child['level'] != 2:
                     raise ValueError('Normal App restart lost a stable child category relationship')
         rows = dict(transactions=rows, parent_name=parent['name'], child_sync_ids=report['child_sync_ids'])
+    elif manifest.get('scenario') == 'parent-category-recording':
+        with sqlite3.connect(f'file:{app_db}?mode=ro', uri=True) as db:
+            db.row_factory = sqlite3.Row
+            ledger_sync_id = report['ledger_sync_id']
+            parent_sync_id = report['parent_sync_id']
+            child_sync_id = report['child_sync_id']
+            direct = dict(db.execute(
+                'SELECT t.sync_id, t.amount FROM transactions t JOIN ledgers l ON l.id=t.ledger_id '
+                'WHERE l.sync_id=? AND t.category_sync_id_override=? AND t.category_id IS NULL',
+                (ledger_sync_id, parent_sync_id)))
+            expected = {report['app_transaction_sync_id']: 20,
+                        report['cloud_transaction_sync_id']: 25}
+            if direct != expected:
+                raise ValueError('Normal App restart changed the shared ledger direct transactions')
+            child = db.execute(
+                'SELECT level, parent_sync_id FROM shared_ledger_categories '
+                'WHERE ledger_sync_id=? AND sync_id=?', (ledger_sync_id, child_sync_id)).fetchone()
+            if child is None or child['level'] != 2 or child['parent_sync_id'] != parent_sync_id:
+                raise ValueError('Normal App restart lost the shared ledger category hierarchy')
+        rows = dict(direct_transactions=direct, parent_sync_id=parent_sync_id,
+                    child_sync_id=child_sync_id)
+    elif manifest.get('scenario') == 'cloud-version-compatibility':
+        expected_ids = set(report['expected_tx_sync_ids'])
+        actual_ids = {r['sync_id'] for r in rows}
+        if not expected_ids.issubset(actual_ids):
+            raise ValueError('Normal App restart lost version-compatibility synced transactions')
     elif manifest.get('scenario') == 'recurring-cloud':
         with sqlite3.connect(f'file:{app_db}?mode=ro', uri=True) as db:
             db.row_factory = sqlite3.Row

@@ -280,16 +280,26 @@ class TransactionsSyncManager implements SyncService {
                 'Existing account currency conflicts: ${account.name}');
           }
         } else {
-          accountIds[account.name] = await repo.createAccount(
-              ledgerId: 0,
-              name: account.name,
-              type: account.type ?? 'cash',
-              currency: currency,
-              initialBalance: account.initialBalance ?? 0);
+          final flags = snapshot.accountFlags[account.name];
+          final createdId = await repo.createAccount(
+            ledgerId: 0,
+            name: account.name,
+            type: account.type ?? 'cash',
+            currency: currency,
+            initialBalance: account.initialBalance ?? 0,
+            excludeFromTotal: flags?.excludeFromTotal ?? false,
+          );
+          if (flags?.hidden ?? false) {
+            await repo.setAccountHidden(createdId, true);
+          }
+          accountIds[account.name] = createdId;
           accountCurrencies[account.name] = currency;
         }
       }
-      final allCategories = await repo.getAllCategories();
+      // 定制：分类按账本隔离，复用已有分类时只看目标账本，避免跨账本串类目。
+      final allCategories = (await repo.getAllCategories())
+          .where((c) => c.ledgerId == ledgerId)
+          .toList();
       final categoryIds = <String, int>{};
       final ambiguous = <String>{};
       for (final category in allCategories) {
@@ -331,7 +341,8 @@ class TransactionsSyncManager implements SyncService {
             icon: category.icon,
             sortOrder: category.sortOrder,
             level: category.level,
-            parentId: parent);
+            parentId: parent,
+            ledgerId: ledgerId);
         categoryIds[key] = id;
         if (category.iconType != null && category.iconType != 'material') {
           await repo.updateCategoryIcon(id,
@@ -408,7 +419,9 @@ class TransactionsSyncManager implements SyncService {
           categoryId = categoryIds[key];
           if (categoryId == null) {
             categoryId = await repo.createCategory(
-                name: tx.categoryName!, kind: tx.categoryKind!);
+                name: tx.categoryName!,
+                kind: tx.categoryKind!,
+                ledgerId: ledgerId);
             categoryIds[key] = categoryId;
           }
         }
@@ -505,8 +518,11 @@ class TransactionsSyncManager implements SyncService {
     }
   }
 
-  static ({ImportData data, List<Map<String, dynamic>> rows})
-      _validateLegacyReplacement(String text) {
+  static ({
+    ImportData data,
+    List<Map<String, dynamic>> rows,
+    Map<String, ({bool hidden, bool excludeFromTotal})> accountFlags,
+  }) _validateLegacyReplacement(String text) {
     final decoded = jsonDecode(text);
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Backup must be an object');
@@ -628,7 +644,26 @@ class TransactionsSyncManager implements SyncService {
     if (data.ledgerName != null && data.ledgerName!.trim().isEmpty) {
       throw const FormatException('Invalid ledger name');
     }
-    return (data: data, rows: rows);
+    final accountFlags = <String, ({bool hidden, bool excludeFromTotal})>{};
+    final rawAccounts = decoded['accounts'];
+    if (rawAccounts is List) {
+      for (final rawAcc in rawAccounts.whereType<Map<String, dynamic>>()) {
+        final name = rawAcc['name'] as String?;
+        if (name == null) continue;
+        for (final flag in ['hidden', 'excludeFromTotal', 'exclude_from_total']) {
+          if (rawAcc[flag] != null && rawAcc[flag] is! bool) {
+            throw FormatException('Invalid account $flag');
+          }
+        }
+        accountFlags[name] = (
+          hidden: (rawAcc['hidden'] as bool?) ?? false,
+          excludeFromTotal: (rawAcc['excludeFromTotal'] as bool?) ??
+              (rawAcc['exclude_from_total'] as bool?) ??
+              false,
+        );
+      }
+    }
+    return (data: data, rows: rows, accountFlags: accountFlags);
   }
 // END r95 atomic legacy restore
 

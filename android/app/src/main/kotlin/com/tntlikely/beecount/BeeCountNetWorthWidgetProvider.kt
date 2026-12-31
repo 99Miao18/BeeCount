@@ -5,12 +5,11 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Bundle
 import android.util.Log
 import android.widget.RemoteViews
 import es.antonborri.home_widget.HomeWidgetProvider
-import java.io.File
 
 /**
  * 净资产小组件(小/中/大三档)。
@@ -32,13 +31,6 @@ import java.io.File
 open class BeeCountNetWorthWidgetProvider : HomeWidgetProvider() {
     companion object {
         private const val TAG = "BeeCountNetWorthWidget"
-
-        // 阈值取自 widget_spec.dart 的 logicalSize:
-        // small(155x155) / medium(364x169) / large(364x382)。
-        // 下面两个数是 small↔medium 宽度中点、medium↔large 高度中点,
-        // 只是粗略分档,不代表精确换算。
-        private const val WIDTH_BREAKPOINT_SMALL_MEDIUM_DP = 260
-        private const val HEIGHT_BREAKPOINT_MEDIUM_LARGE_DP = 275
     }
 
     override fun onUpdate(
@@ -51,29 +43,11 @@ open class BeeCountNetWorthWidgetProvider : HomeWidgetProvider() {
         appWidgetIds.forEach { widgetId ->
             try {
                 Log.d(TAG, "Updating widget $widgetId")
-                val imageKey = resolveImageKey(appWidgetManager, widgetId)
+                val imageKey = resolveImageKey(context, appWidgetManager, widgetId)
                 Log.d(TAG, "Widget $widgetId resolved image key: $imageKey")
 
                 val views = RemoteViews(context.packageName, R.layout.net_worth_widget).apply {
-                    val imagePath = widgetData.getString(imageKey, null)
-                    Log.d(TAG, "Image path from SharedPreferences: $imagePath")
-
-                    if (imagePath != null) {
-                        val file = File(imagePath)
-                        Log.d(TAG, "File exists: ${file.exists()}, size: ${if (file.exists()) file.length() else 0}")
-
-                        val bitmap = BitmapFactory.decodeFile(imagePath)
-                        if (bitmap != null) {
-                            Log.d(TAG, "Bitmap decoded successfully: ${bitmap.width}x${bitmap.height}")
-                            setImageViewBitmap(R.id.widget_image, bitmap)
-                        } else {
-                            Log.e(TAG, "Failed to decode bitmap from file")
-                            setImageViewResource(R.id.widget_image, R.mipmap.ic_launcher)
-                        }
-                    } else {
-                        Log.w(TAG, "No image path for key $imageKey, showing placeholder")
-                        setImageViewResource(R.id.widget_image, R.mipmap.ic_launcher)
-                    }
+                    setWidgetArtwork(context, widgetData, imageKey)
 
                     // 整块点击 → 资产页。第一版不分区。
                     // TODO: 大号有账户明细列表时,考虑按行分区深链到具体账户。
@@ -98,24 +72,22 @@ open class BeeCountNetWorthWidgetProvider : HomeWidgetProvider() {
         }
     }
 
-    /**
-     * 按当前 widget 实际尺寸(`OPTION_APPWIDGET_MIN_WIDTH/HEIGHT`)判定
-     * small/medium/large 档位,选择对应的图片 key。拿不到尺寸信息(选项
-     * 缺失或为 0)时退化为 medium。
-     */
-    private fun resolveImageKey(appWidgetManager: AppWidgetManager, widgetId: Int): String {
-        val options = appWidgetManager.getAppWidgetOptions(widgetId)
-        val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
-        val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+    override fun onAppWidgetOptionsChanged(
+        context: Context, manager: AppWidgetManager, id: Int, newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, manager, id, newOptions)
+        onUpdate(context, manager, intArrayOf(id))
+    }
 
-        if (minWidth <= 0 && minHeight <= 0) {
-            return "widget_netWorth_medium"
-        }
-        return when {
-            minWidth < WIDTH_BREAKPOINT_SMALL_MEDIUM_DP -> "widget_netWorth_small"
-            minHeight >= HEIGHT_BREAKPOINT_MEDIUM_LARGE_DP -> "widget_netWorth_large"
-            else -> "widget_netWorth_medium"
-        }
+    private fun resolveImageKey(context: Context, manager: AppWidgetManager, widgetId: Int): String {
+        val options = manager.getAppWidgetOptions(widgetId)
+        val largeBreakpointDp = context.resources.getInteger(R.integer.widget_large_artwork_breakpoint_dp)
+        return netWorthArtworkKey(
+            minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH),
+            minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT),
+            largeBreakpointDp = largeBreakpointDp,
+            largeByDefault = this is BeeCountNetWorthLargeWidgetProvider
+        )
     }
 
     private fun createLaunchIntentWithDeepLink(context: Context, url: String): Intent {
@@ -128,4 +100,16 @@ open class BeeCountNetWorthWidgetProvider : HomeWidgetProvider() {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         return intent
     }
+}
+
+internal fun netWorthArtworkKey(
+    minWidth: Int,
+    minHeight: Int,
+    largeBreakpointDp: Int,
+    largeByDefault: Boolean
+): String = when {
+    minWidth in 1 until 260 -> "widget_netWorth_small"
+    minHeight <= 0 -> if (largeByDefault) "widget_netWorth_large" else "widget_netWorth_medium"
+    minHeight >= largeBreakpointDp -> "widget_netWorth_large"
+    else -> "widget_netWorth_medium"
 }

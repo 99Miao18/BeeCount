@@ -72,6 +72,35 @@ void main() {
 
   tearDown(() => db.close());
 
+  test('an unsuccessful read never becomes a zero balance or a checked answer',
+      () async {
+    final facade = AgentAppFacade(
+        memoryRepository: LocalAgentMemoryRepository(db),
+        toolGateway: gateway,
+        permissionStore: _MemoryPermissionStore(),
+        model: _FakeModel([
+          AgentTurn.toolCalls([
+            AgentToolCall(
+                id: 'unknown',
+                name: 'get_period_overview',
+                arguments: {'baseQuery': 'missing', 'answerMetric': 'expense'})
+          ]),
+          const AgentTurn.finalText('本月没有支出。'),
+        ]));
+    final events = await facade
+        .processMessageEvents(message: '本月花了多少？', ledgerId: 1)
+        .toList();
+    final tool = events.whereType<AgentToolCompletedEvent>().single;
+    expect(tool.succeeded, isFalse);
+    expect(tool.queryContext, isNull);
+    final reply =
+        events.whereType<AgentRunCompletedEvent>().single.result.response;
+    expect(reply.type, 'error');
+    expect(reply.text, '账本查询未完成');
+    expect(reply.queryContext, isEmpty);
+    expect(reply.allowPromptSuggestions, isFalse);
+  });
+
   test('a successful record response preserves cards and transaction ids',
       () async {
     logger.clear();
@@ -109,6 +138,35 @@ void main() {
       ),
       isTrue,
     );
+  });
+
+  test('a parent category returns a receipt',
+      () async {
+    gateway.recordResult = const AgentRecordToolResult(
+        success: true, transactionIds: [42], bills: [
+      {'category': '餐饮', 'type': 'expense', 'amount': -28},
+    ]);
+    const source = '记一笔餐饮 28 元';
+    final facade = AgentAppFacade(
+      memoryRepository: LocalAgentMemoryRepository(db),
+      toolGateway: gateway,
+      permissionStore: _MemoryPermissionStore(),
+      model: _FakeModel([
+        AgentTurn.toolCalls([
+          AgentToolCall(
+              id: 'ambiguous-category',
+              name: 'record_transaction_from_text',
+              arguments: const {'sourceText': source, 'receiptOnly': true}),
+        ]),
+      ]),
+    );
+    final l = AppLocalizationsEn();
+    final response =
+        await facade.processMessage(message: source, ledgerId: 1, l10n: l);
+    expect(response.type, 'bill_card');
+    expect(response.response.bills.single.category, '餐饮');
+    expect(response.transactionIds, [42]);
+    expect(gateway.recordedTexts, [source]);
   });
 
   test('record result without cards uses the active locale', () async {

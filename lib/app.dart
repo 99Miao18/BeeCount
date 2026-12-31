@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:beecount_business_ui/beecount_business_ui.dart';
 import 'package:beecount_ui/beecount_ui.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,7 +16,7 @@ import 'pages/main/mine_page.dart';
 import 'pages/transaction/transaction_editor_page.dart';
 import 'providers.dart';
 import 'l10n/app_localizations.dart';
-import 'widget/widget_manager.dart';
+import 'providers/widget_provider.dart';
 import 'pages/shared/appearance/skin_animation_scope.dart';
 import 'pages/shared/widgets/feature_dot.dart';
 import 'pages/shared/navigation/quick_add_actions.dart';
@@ -28,6 +27,9 @@ import 'providers/sync_providers.dart' as sp;
 import 'utils/voice_billing_helper.dart';
 import 'utils/image_billing_helper.dart';
 import 'pages/ai/ai_chat_page.dart';
+import 'pages/ai/task_center/ai_task_center_page.dart';
+import 'services/ai/task_center/ai_task_models.dart';
+import 'services/ai/task_center/ai_task_providers.dart';
 import 'services/platform/app_link_service.dart';
 import 'services/platform/quick_actions_service.dart';
 import 'services/billing/post_processor.dart';
@@ -54,6 +56,8 @@ class _BeeAppState extends ConsumerState<BeeApp>
     AnalyticsPage(),
     AccountsPage(asTab: true),
     MinePage(),
+    // 定制：记账作为底部导航的第 5 个 tab，保留底部五按钮，去掉左上角返回。
+    TransactionEditorPage(initialKind: 'expense', quickAdd: true, embedded: true),
   ];
 
   // 双击检测：记录最后一次点击的时间和索引
@@ -65,6 +69,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
 
   // AppLink 监听订阅
   ProviderSubscription<AppLinkAction?>? _appLinkSubscription;
+  StreamSubscription<AiTaskToastEvent>? _aiTaskToastSub;
 
   // 快捷操作服务
   final QuickActionsService _quickActionsService = QuickActionsService();
@@ -115,6 +120,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _setupAppLinkListener();
       _setupQuickActions();
+      _setupAiTaskToastListener();
     });
   }
 
@@ -131,6 +137,46 @@ class _BeeAppState extends ConsumerState<BeeApp>
     // 处理可能在初始化前就触发的快捷操作
     _quickActionsService.processPendingAction();
     logger.info('QuickActions', 'BeeApp: 快捷操作服务已设置');
+  }
+
+  void _setupAiTaskToastListener() {
+    _aiTaskToastSub?.cancel();
+    _aiTaskToastSub =
+        ref.read(aiTaskQueueServiceProvider).toastEvents.listen((event) {
+      if (!mounted) return;
+      final l = AppLocalizations.of(context);
+      if (event.status == AiTaskStatus.pendingReview) {
+        showBeeToast(
+          context,
+          l.aiTaskToastPendingReady(event.savedOrPendingCount),
+          tone: BeeTone.neutral,
+        );
+      } else if (event.status == AiTaskStatus.autoBooked) {
+        final amountStr = (event.firstAmount ?? 0).toStringAsFixed(2);
+        showBeeToast(
+          context,
+          l.aiTaskToastAutoBooked(amountStr),
+          tone: BeeTone.success,
+        );
+      } else if (event.status == AiTaskStatus.noBill) {
+        showBeeToast(
+          context,
+          l.aiOcrNoBill,
+          tone: BeeTone.warning,
+          duration: const Duration(seconds: 3),
+        );
+      } else if (event.status == AiTaskStatus.failed) {
+        final msg = event.errorMessage?.trim().isNotEmpty == true
+            ? l.aiOcrFailed(event.errorMessage!.trim())
+            : l.aiTaskToastFailed;
+        showBeeToast(
+          context,
+          msg,
+          tone: BeeTone.error,
+          duration: const Duration(seconds: 4),
+        );
+      }
+    });
   }
 
   /// 设置 AppLink 监听
@@ -150,8 +196,10 @@ class _BeeAppState extends ConsumerState<BeeApp>
             ref.read(pendingNewTransactionTypeProvider),
             categoryId: ref.read(pendingNewTransactionCategoryIdProvider),
             page: ref.read(pendingOpenPageProvider),
+            taskId: ref.read(pendingOpenTaskIdProvider),
           );
           ref.read(pendingAppLinkActionProvider.notifier).state = null;
+          ref.read(pendingOpenTaskIdProvider.notifier).state = null;
           _drainPendingDeepLink(trigger: 'listener');
         }
       },
@@ -316,23 +364,14 @@ class _BeeAppState extends ConsumerState<BeeApp>
                 .getUnpushedChangesForLedger(ledger.id);
             final mySyncId = ledger.syncId;
             final hasSyncId = mySyncId != null && mySyncId.isNotEmpty;
-            final inRemote = hasSyncId && remoteSyncIds.contains(mySyncId);
-
-            // fast skip:无待推送 + 已在远端 + 非共享 Editor 或 Owner
-            if (unpushed.isEmpty &&
-                inRemote &&
-                !pendingRecurring.contains(ledger.id)) {
+            final inRemote = remoteLedgers == null ? null : hasSyncId && remoteSyncIds.contains(mySyncId);
+            final action = await engine.initialUploadAction(ledger, remoteExists: inRemote);
+            if (unpushed.isEmpty && inRemote == true &&
+                action == InitialUploadAction.incremental && !pendingRecurring.contains(ledger.id)) {
               logger.info('AppStart', 'Phase2 skip $tag (无待推送 + 已绑定)');
               return _LedgerSyncResult.skip();
             }
-
-            // 共享账本 Editor:只 push 自己的 unpushed change,不 fullPush
-            // (会覆盖 Owner 数据)
-            final isSharedAsEditor =
-                ledger.isShared && ledger.myRole != 'owner';
-
-            // 需要 fullPush:非 Editor 且账本不在远端
-            if (!inRemote && !isSharedAsEditor) {
+            if (action != InitialUploadAction.incremental) {
               logger.info('AppStart', 'Phase2 $tag → fullPush');
               try {
                 await engine.uploadAttachments(ledgerId: ledger.id);
@@ -340,7 +379,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
                 logger.warning('AppStart', '$tag uploadAttachments 失败', st);
                 logger.warning('AppStart', 'error: $e');
               }
-              await engine.fullPush(ledgerId: ledger.id);
+              await engine.fullPush(ledgerId: ledger.id, resumePreparation: action == InitialUploadAction.resume);
               // 推剩余 delete change
               final extra = await engine.push(ledger.id.toString());
               try {
@@ -412,6 +451,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
     String? type;
     int? categoryId;
     String? page;
+    String? taskId;
     if (action == AppLinkAction.newTransaction) {
       type = ref.read(pendingNewTransactionTypeProvider) ?? 'expense';
       categoryId = ref.read(pendingNewTransactionCategoryIdProvider);
@@ -419,9 +459,12 @@ class _BeeAppState extends ConsumerState<BeeApp>
       ref.read(pendingNewTransactionCategoryIdProvider.notifier).state = null;
     } else if (action == AppLinkAction.open) {
       page = ref.read(pendingOpenPageProvider);
+      taskId = ref.read(pendingOpenTaskIdProvider);
       ref.read(pendingOpenPageProvider.notifier).state = null;
+      ref.read(pendingOpenTaskIdProvider.notifier).state = null;
     }
-    _openDeepLink(action, type, categoryId: categoryId, page: page);
+    _openDeepLink(action, type,
+        categoryId: categoryId, page: page, taskId: taskId);
   }
 
   // ——— 深链「重建可恢复」打开 ———
@@ -439,6 +482,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
     String? type, {
     int? categoryId,
     String? page,
+    String? taskId,
   }) {
     SharedPreferences.getInstance().then((p) {
       p.setString(
@@ -448,6 +492,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
             'type': type,
             if (categoryId != null) 'categoryId': categoryId,
             if (page != null) 'page': page,
+            if (taskId != null) 'taskId': taskId,
             'ts': DateTime.now().millisecondsSinceEpoch,
           }));
     }).catchError((_) {});
@@ -522,9 +567,11 @@ class _BeeAppState extends ConsumerState<BeeApp>
     final type = data['type'] as String?;
     final categoryId = (data['categoryId'] as num?)?.toInt();
     final page = data['page'] as String?;
+    final taskId = data['taskId'] as String?;
     logger.info('AppLink',
-        'BeeApp: drain($trigger) 打开深链 $action type=$type categoryId=$categoryId page=$page');
-    _openDeepLink(action, type, categoryId: categoryId, page: page);
+        'BeeApp: drain($trigger) 打开深链 $action type=$type categoryId=$categoryId page=$page taskId=$taskId');
+    _openDeepLink(action, type,
+        categoryId: categoryId, page: page, taskId: taskId);
   }
 
   /// AppLink 动作的唯一派发出口:快捷项([_handleAppLinkAction])与
@@ -538,6 +585,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
     String? type, {
     int? categoryId,
     String? page,
+    String? taskId,
   }) {
     final nav = Navigator.of(context, rootNavigator: true);
     switch (action) {
@@ -565,16 +613,26 @@ class _BeeAppState extends ConsumerState<BeeApp>
         ));
         break;
       case AppLinkAction.open:
-        _openPageForDeepLink(nav, page);
+        _openPageForDeepLink(nav, page, taskId: taskId);
         break;
       default:
         break;
     }
   }
 
-  /// 小组件「净资产 / 预算 / 最近交易」卡片点击 → `beecount://open?page=` 的
-  /// 落地页路由。detail(最近交易)先落统计页,后续可按需换成专门的明细列表页。
-  void _openPageForDeepLink(NavigatorState nav, String? page) {
+  /// 桌面卡片点击后，打开独立页面或切换到已有的明细、统计标签。
+  void _openPageForDeepLink(
+    NavigatorState nav,
+    String? page, {
+    String? taskId,
+  }) {
+    final tab = AppLinkService.mainTabForOpenPage(page);
+    if (tab != null) {
+      // 最近交易 / 仪表盘主体 → 主壳首页明细列表；统计 → 洞察 tab。
+      nav.popUntil((route) => route.isFirst);
+      ref.read(bottomTabIndexProvider.notifier).state = tab;
+      return;
+    }
     switch (page) {
       case 'assets':
         nav.push(MaterialPageRoute(builder: (_) => const AccountsPage()));
@@ -582,12 +640,9 @@ class _BeeAppState extends ConsumerState<BeeApp>
       case 'budget':
         nav.push(MaterialPageRoute(builder: (_) => const BudgetPage()));
         break;
-      case 'detail':
-        // 最近交易 / 仪表盘主体 → 首页明细列表:App 没有独立的明细页,首页
-        // 就是完整账单流,切回主壳首页 tab 而不是 push 页面。(此前误映射到
-        // 洞察/统计页,真机反馈"点小组件进了洞察页"。)
-        nav.popUntil((route) => route.isFirst);
-        ref.read(bottomTabIndexProvider.notifier).state = 0;
+      case 'ai_tasks':
+        nav.push(MaterialPageRoute(
+            builder: (_) => AiTaskCenterPage(focusTaskId: taskId)));
         break;
       default:
         logger.warning('AppLink', 'open 未知 page: $page');
@@ -599,6 +654,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
   void dispose() {
     _drainTimer?.cancel();
     _appLinkSubscription?.close();
+    _aiTaskToastSub?.cancel();
     _removeOverlay();
     _expandController.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -749,6 +805,8 @@ class _BeeAppState extends ConsumerState<BeeApp>
       _updateWidget();
       // 前台稳定后认领待处理深链(冷启动/主题变更重建后,在最终页面树上打开)
       _drainPendingDeepLink(trigger: 'resumed');
+      // 回到前台自动续跑可能被系统挂起的 AI 识别队列
+      ref.read(aiTaskQueueServiceProvider).resumeQueue();
     }
   }
 
@@ -775,18 +833,6 @@ class _BeeAppState extends ConsumerState<BeeApp>
     }
   }
 
-  @override
-  void didChangePlatformBrightness() {
-    super.didChangePlatformBrightness();
-    // 系统明暗切换时重渲小组件:图片渲染方案不会随系统主题自动重绘(原生壳
-    // 只是展示一张静态 PNG),渲染时机全靠 App 侧触发。小组件明暗跟随**系统**
-    // 而非 App 内主题设置(行业惯例,桌面是系统的地盘;widget_manager 渲染
-    // 批次内取 PlatformDispatcher.platformBrightness),这里监听的正是系统
-    // 明暗变化——App 在前台/存活时系统切换明暗,桌面组件立刻换肤,而不是
-    // 等下一次记账/前台恢复才刷新。
-    _updateWidget();
-  }
-
   Future<void> _checkAppLockOnResume() async {
     final shouldLock = await AppLockService.shouldLockOnResume();
     if (shouldLock && mounted) {
@@ -794,31 +840,7 @@ class _BeeAppState extends ConsumerState<BeeApp>
     }
   }
 
-  Future<void> _updateWidget() async {
-    try {
-      final repository = ref.read(repositoryProvider);
-      final ledgerId = ref.read(currentLedgerIdProvider);
-      final primaryColor = ref.read(primaryColorProvider);
-      final redForIncome = ref.read(incomeExpenseColorSchemeProvider);
-      final baseCurrency = ref.read(baseCurrencyProvider);
-
-      final widgetManager = WidgetManager();
-      // 前台恢复路径也走本地化封装,让小组件文案跟随 App 语言(与
-      // main.dart / theme_providers 等无 context 调用点一致,靠 languageProvider
-      // 还原 locale,不依赖 async 后可能失效的 BuildContext)。
-      await widgetManager.updateAllWidgetsLocalized(
-        repository,
-        ledgerId,
-        primaryColor,
-        explicitLocale: ref.read(languageProvider),
-        redForIncome: redForIncome,
-        baseCurrency: baseCurrency,
-      );
-      logger.info('App', 'App恢复前台，小组件数据已更新');
-    } catch (e) {
-      logger.warning('App', '更新小组件失败: $e');
-    }
-  }
+  Future<void> _updateWidget() => updateAppWidget(ref);
 
   @override
   Widget build(BuildContext context) {
@@ -891,49 +913,17 @@ class _BeeAppState extends ConsumerState<BeeApp>
                 }
               },
               onCenterTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const TransactionEditorPage(
-                      initialKind: 'expense',
-                      quickAdd: true,
-                    ),
-                  ),
-                );
+                // 定制：记账改为主壳内的 tab，保留底部五按钮。
+                ref.read(bottomTabIndexProvider.notifier).state = 4;
               },
               onCenterLongPressStart: _onLongPressStart,
               onCenterLongPressMoveUpdate: _onLongPressMoveUpdate,
               onCenterLongPressEnd: _onLongPressEnd,
             ),
           ),
-          // 开发模式下的主题切换按钮
-          if (kDebugMode &&
-              !const bool.fromEnvironment('BEECOUNT_V4_RECORDING'))
-            Positioned(
-              right: 16,
-              bottom: 100,
-              child: FloatingActionButton.small(
-                heroTag: 'themeSwitcher',
-                backgroundColor: Theme.of(context).brightness == Brightness.dark
-                    ? Colors.white
-                    : Colors.black,
-                onPressed: () {
-                  final current = ref.read(themeModeProvider);
-                  final next = current == ThemeMode.dark
-                      ? ThemeMode.light
-                      : ThemeMode.dark;
-                  ref.read(themeModeProvider.notifier).state = next;
-                },
-                child: Icon(
-                  Theme.of(context).brightness == Brightness.dark
-                      ? Icons.light_mode
-                      : Icons.dark_mode,
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? Colors.black
-                      : Colors.white,
-                ),
-              ),
-            ),
+          // 定制：移除开发者用的悬浮主题切换按钮。
+          // debug 包恒满足 kDebugMode，这个月亮按钮会一直压在日常/记账页
+          // 右下角、挡住「保存」按钮右侧，正式发给用户前必须去掉。
         ],
       ),
     );
@@ -1104,6 +1094,8 @@ class _BeeBottomBar extends ConsumerWidget {
   }
 
   Widget _buildCenterTabItem(Color inactiveColor) {
+    final isActive = currentIndex == 4;
+    final iconColor = isActive ? primaryColor : inactiveColor;
     return Expanded(
       child: GestureDetector(
         key: centerButtonKey,
@@ -1113,25 +1105,39 @@ class _BeeBottomBar extends ConsumerWidget {
         onLongPressMoveUpdate: onCenterLongPressMoveUpdate,
         onLongPressEnd: onCenterLongPressEnd,
         child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.add_circle_outline, color: inactiveColor, size: 22),
-              const SizedBox(height: 1),
-              Text(
-                l10n.tabRecord,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                softWrap: false,
-                textScaler: TextScaler.noScaling,
-                style: TextStyle(
-                  fontSize: 10,
-                  color: inactiveColor,
-                  fontWeight: FontWeight.w400,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: _tabPadding,
+            decoration: BoxDecoration(
+              color: isActive
+                  ? primaryColor.withValues(alpha: 0.12)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  isActive ? Icons.add_circle : Icons.add_circle_outline,
+                  color: iconColor,
+                  size: 22,
                 ),
-              ),
-            ],
+                const SizedBox(height: 1),
+                Text(
+                  l10n.tabRecord,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  softWrap: false,
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: iconColor,
+                    fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

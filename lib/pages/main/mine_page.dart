@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:beecount_ui/beecount_ui.dart';
+import 'package:beecount_ui/status_pill.dart';
 import '../../l10n/app_localizations.dart';
 import 'mine/widgets/mine_profile.dart';
 import 'mine/bindings/mine_cloud.dart';
 import 'mine/bindings/mine_actions.dart';
 import '../../providers/github_star_provider.dart';
+import '../../services/ai/task_center/ai_task_providers.dart';
 import '../../services/export/share_poster_service.dart';
 import '../../utils/website_urls.dart';
 import '../shared/widgets/feature_dot.dart';
@@ -20,6 +22,7 @@ import '../settings/automation_page.dart';
 import '../settings/about_page.dart';
 import '../report/annual_report_page.dart';
 import '../donation/donation_page.dart';
+import '../project/project_list_page.dart';
 
 class MinePage extends ConsumerWidget {
   const MinePage({super.key});
@@ -57,6 +60,46 @@ class MinePage extends ConsumerWidget {
         ]);
     final stars = ref.watch(githubStarCountProvider).valueOrNull ??
         githubStarFallbackCount;
+    final aiTaskSummary = ref.watch(aiTaskSummaryProvider);
+    Widget smartBillingRow() {
+      Widget? trailing;
+      if (aiTaskSummary.pendingDraftCount > 0 &&
+          aiTaskSummary.anomalyCount > 0) {
+        trailing = BeeStatusPill(
+          label: l.aiTaskBadgePendingAndAnomaly(
+            aiTaskSummary.pendingDraftCount,
+            aiTaskSummary.anomalyCount,
+          ),
+          tone: BeeTone.warning,
+        );
+      } else if (aiTaskSummary.pendingDraftCount > 0) {
+        trailing = BeeStatusPill(
+          label: l.aiTaskBadgePending(aiTaskSummary.pendingDraftCount),
+          tone: BeeTone.warning,
+        );
+      } else if (aiTaskSummary.activeCount > 0) {
+        trailing = BeeStatusPill(
+          label: l.aiTaskBadgeRunning(aiTaskSummary.activeCount),
+          tone: BeeTone.neutral,
+        );
+      } else if (aiTaskSummary.anomalyCount > 0) {
+        trailing = BeeStatusPill(
+          label: l.aiTaskBadgeFailed(aiTaskSummary.anomalyCount),
+          tone: BeeTone.error,
+        );
+      }
+      if (trailing == null) {
+        return row(l.smartBilling, l.smartBillingDesc, 'Sparkles',
+            () => open(const SmartBillingPage()));
+      }
+      return BeeMenuRow(
+        title: l.smartBilling,
+        subtitle: l.smartBillingDesc,
+        leading: const BeeLineIcon('Sparkles', size: 19),
+        trailing: trailing,
+        onTap: () => open(const SmartBillingPage()),
+      );
+    }
     return V4PageScaffold(
         profileHeaderSkin: true,
         backgroundColor: BeeCardTheme.of(context).canvas,
@@ -78,10 +121,11 @@ class MinePage extends ConsumerWidget {
                 const MineProfileBinding(),
                 group(l.v4MineCloudGroup, [const MineCloudBinding()]),
                 group(l.v4MineFeaturesGroup, [
-                  row(l.smartBilling, l.smartBillingDesc, 'Sparkles',
-                      () => open(const SmartBillingPage())),
+                  smartBillingRow(),
                   row(l.dataManagement, l.dataManagementDesc, 'Database',
                       () => open(const DataManagementPage())),
+                  row(l.projectTitle, l.projectSubtitle, 'FolderOpen',
+                      () => open(const ProjectListPage())),
                   row(l.automation, l.automationDesc, 'Clock',
                       () => open(const AutomationPage())),
                   row(l.appearanceSettings, l.appearanceSettingsDesc, 'Palette',

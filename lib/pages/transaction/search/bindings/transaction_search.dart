@@ -19,6 +19,7 @@ enum SearchAmountBasis { original, ledger }
 class TransactionSearchFilter {
   const TransactionSearchFilter(
       {this.category,
+      this.directOnly = false,
       this.accountId,
       this.tagId,
       this.kind,
@@ -26,13 +27,19 @@ class TransactionSearchFilter {
       this.maximum,
       this.start,
       this.end,
-      this.basis = SearchAmountBasis.original});
+      this.basis = SearchAmountBasis.original,
+      this.uncategorized = false});
   final Category? category;
+  final bool directOnly;
   final int? accountId, tagId;
   final String? kind;
   final double? minimum, maximum;
   final DateTime? start, end;
   final SearchAmountBasis basis;
+
+  /// 只看没有分类的交易(洞察「未分类」行下钻)。与 [category] 互斥:
+  /// 命中本标记时忽略具体分类条件。
+  final bool uncategorized;
   bool get isEmpty =>
       category == null &&
       accountId == null &&
@@ -41,7 +48,8 @@ class TransactionSearchFilter {
       minimum == null &&
       maximum == null &&
       start == null &&
-      end == null;
+      end == null &&
+      !uncategorized;
 }
 
 /// Owns the live query and selection. Widgets only render its current projection.
@@ -213,9 +221,10 @@ class TransactionSearchController extends ChangeNotifier {
                 ].any((text) => text.toLowerCase().contains(q))) {
               return false;
             }
+            if (f.uncategorized && c != null) return false;
             if (f.category != null &&
                 c?.id != f.category!.id &&
-                c?.parentId != f.category!.id) {
+                (f.directOnly || c?.parentId != f.category!.id)) {
               return false;
             }
             if (f.accountId != null &&

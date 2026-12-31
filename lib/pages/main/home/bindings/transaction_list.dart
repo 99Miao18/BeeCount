@@ -25,6 +25,7 @@ import '../../../attachment/attachment_preview_page.dart';
 import '../../../transaction/detail/bindings/transaction_receipt_dialog.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../services/attachment_service.dart';
+import '../../../../services/project/project_tags.dart';
 import '../../../../utils/month_range.dart';
 import '../../../shared/transactions/bindings/transaction_list_metadata.dart';
 import '../../../../models/home_transaction_preview.dart';
@@ -360,10 +361,8 @@ class TransactionListState extends ConsumerState<TransactionList> {
 
   /// 跳转到列表顶部
   void jumpToTop() {
-    try {
-      _controller.sliverController.jumpToIndex(0);
-    } catch (e) {
-      // 跳转失败，忽略错误
+    if (_controller.hasClients) {
+      _controller.jumpTo(_controller.position.minScrollExtent);
     }
   }
 
@@ -648,7 +647,11 @@ class TransactionListState extends ConsumerState<TransactionList> {
                       // 获取该交易的标签（优先使用预加载数据）
                       final transactionTags = _getTagsForTransaction(it.t.id);
                       final tagsList = transactionTags
-                          .map((t) => (id: t.id, name: t.name, color: t.color))
+                          .map((t) => (
+                                id: t.id,
+                                name: ProjectTags.displayName(t.name),
+                                color: t.color
+                              ))
                           .toList();
 
                       // 转账账户信息
@@ -667,7 +670,7 @@ class TransactionListState extends ConsumerState<TransactionList> {
                         horizontalInset: widget.flatSurface ? 0 : 4,
                         onDelete: () async {
                           final repo = ref.read(repositoryProvider);
-                          await repo.deleteTransaction(it.t.id);
+                          await repo.deleteTransactionToTrash(it.t.id);
 
                           if (!context.mounted) return;
                           final curLedger = ref.read(currentLedgerIdProvider);
@@ -765,6 +768,8 @@ class TransactionListState extends ConsumerState<TransactionList> {
         },
         childCount: _flatItems.length,
         keepPosition: true,
+        // 保持浏览位置；但在顶部时，新发布的一天分组应立刻可见（保存后回顶不顶掉）。
+        keepPositionOffset: 1,
         onItemKey: (index) {
           final item = _flatItems[index];
           return item.$1 == 'transaction'

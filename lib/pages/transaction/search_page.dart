@@ -25,9 +25,13 @@ class SearchPage extends ConsumerStatefulWidget {
       {super.key,
       this.initialBatchMode = false,
       this.initialFilter = const TransactionSearchFilter(),
-      this.initialOpenFilter = false});
+      this.initialOpenFilter = false,
+      this.title});
   final bool initialBatchMode, initialOpenFilter;
   final TransactionSearchFilter initialFilter;
+
+  /// 覆盖页头标题(如从洞察「未分类」下钻时显示「未分类」)。
+  final String? title;
   @override
   ConsumerState<SearchPage> createState() => _SearchPageState();
 }
@@ -79,25 +83,25 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     if (mounted && identical(_data, c) && filter != null) c.applyFilter(filter);
   }
 
-  Future<void> _write(Future<int> Function() action,
+  Future<void> _write(Future<int?> Function() action,
       String Function(int) success, String Function(String) failure) async {
     final c = _data!;
     if (_writing ||
-        c.selected.isEmpty ||
+        (c.batch && c.selected.isEmpty) ||
         ref.read(currentLedgerIdProvider) != c.ledgerId) {
       return;
     }
     setState(() => _writing = true);
     try {
       final count = await action();
-      if (!mounted) return;
+      if (!mounted || count == null) return;
       ref.invalidate(countsForLedgerProvider(c.ledgerId));
       ref.read(statsRefreshProvider.notifier).state++;
       ref.read(budgetRefreshProvider.notifier).state++;
       ref.read(tagListRefreshProvider.notifier).state++;
       PostProcessor.sync(ref, ledgerId: c.ledgerId);
       if (mounted && identical(_data, c)) {
-        c.afterWrite();
+        if (c.batch) c.afterWrite();
         await c.refresh();
         if (mounted) {
           showBeeToast(context, success(count), tone: BeeTone.success);
@@ -147,7 +151,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     }
     final category = await showCategorySelector(context,
         type: kinds.single,
-        includeParentCategories: false,
+        includeParentCategories: true,
         showTransactionCount: true,
         ledgerId: c.ledgerId);
     if (!mounted || !identical(c, _data) || category == null) return;
@@ -195,7 +199,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     }
   }
 
-  Future<void> _delete() async {
+  Future<void> _deleteSelected() async {
     final c = _data!,
         ids = _data!.selected.toList(),
         l = AppLocalizations.of(context);
@@ -205,28 +209,43 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         confirmLabel: l.commonDelete,
         cancelLabel: l.commonCancel,
         danger: true);
-    if (!mounted || !identical(c, _data) || !confirmed) return;
+    if (confirmed) await _deleteTransactions(c, ids);
+  }
+
+  Future<void> _deleteTransactions(
+      TransactionSearchController c, List<int> ids) async {
+    if (!mounted || !identical(c, _data)) return;
+    final l = AppLocalizations.of(context);
     await _write(() async {
       final repo = ref.read(repositoryProvider);
       // Check every identity before deleting the first selected row.
       for (final id in ids) {
         if ((await repo.getTransactionById(id))?.ledgerId != c.ledgerId) {
-          throw StateError('Batch scope changed');
+          if (mounted && identical(c, _data)) {
+            showBeeToast(context, l.transactionMoveChanged,
+                tone: BeeTone.warning);
+          }
+          return null;
         }
       }
       for (final id in ids) {
-        await repo.deleteTransaction(id);
+        await repo.deleteTransactionToTrash(id);
       }
       return ids.length;
-    }, l.searchBatchDeleteSuccess, l.searchBatchDeleteFailed);
+    }, c.batch ? l.searchBatchDeleteSuccess : (_) => l.ledgersDeleted,
+        c.batch ? l.searchBatchDeleteFailed : (_) => l.ledgersDeleteFailed);
   }
 
   List<Widget> _filterChips(TransactionSearchController c, AppLocalizations l) {
     final f = c.filter;
+    final categoryName = CategoryUtils.displayName(f.category?.name, l,
+        kind: f.category?.kind ?? 'expense');
     final labels = <String, String>{
+      if (f.uncategorized) 'uncategorized': l.commonUncategorized,
       if (f.category != null)
-        'category': CategoryUtils.displayName(f.category!.name, l,
-            kind: f.category!.kind),
+        'category': f.directOnly
+            ? '$categoryName · ${l.analyticsCategoryUnspecified}'
+            : categoryName,
       if (f.accountId != null)
         'account':
             c.accounts.where((a) => a.id == f.accountId).firstOrNull?.name ??
@@ -256,6 +275,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 ? null
                 : (_) => c.applyFilter(TransactionSearchFilter(
                     category: e.key == 'category' ? null : f.category,
+                    directOnly: e.key != 'category' && f.directOnly,
                     accountId: e.key == 'account' ? null : f.accountId,
                     tagId: e.key == 'tag' ? null : f.tagId,
                     kind: e.key == 'kind' ? null : f.kind,
@@ -263,7 +283,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     minimum: e.key == 'amount' ? null : f.minimum,
                     maximum: e.key == 'amount' ? null : f.maximum,
                     start: e.key == 'date' ? null : f.start,
-                    end: e.key == 'date' ? null : f.end))))
+                    end: e.key == 'date' ? null : f.end,
+                    uncategorized:
+                        e.key == 'uncategorized' ? false : f.uncategorized))))
         .toList();
   }
 
@@ -293,7 +315,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                           (l.v4SearchSetTags, 'Tag', _tags),
                           if (canMove)
                             (l.transactionMoveAction, 'BookOpen', _move),
-                          (l.commonDelete, 'Trash2', _delete)
+                          (l.commonDelete, 'Trash2', _deleteSelected)
                         ])
                           BeeBatchAction(
                               label: action.$1,
@@ -303,7 +325,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                       ]),
                 body: Column(children: [
                   BeePageHeader(
-                      title: c.batch ? l.searchBatchMode : l.v4SearchTitle,
+                      title: c.batch
+                          ? l.searchBatchMode
+                          : widget.title ?? l.v4SearchTitle,
                       leading: BackButton(
                           onPressed: _writing
                               ? null
@@ -365,6 +389,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                       child: SearchResults(
                           data: c,
                           writing: _writing,
+                          onDelete: (id) => _deleteTransactions(c, [id]),
                           onScope: _filters,
                           onQuery: (query) {
                             _text.text = query;

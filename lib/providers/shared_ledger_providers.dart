@@ -66,11 +66,24 @@ final memberStatsProvider = FutureProvider.autoDispose
   ref.watch(sharedResourceRefreshProvider);
   final cloud = await ref.watch(beecountCloudProviderInstance.future);
   if (cloud == null) return null;
-  return cloud.fetchMemberStats(
-    ledgerId: key.ledgerId,
-    scope: key.scope,
-    tzOffsetMinutes: DateTime.now().timeZoneOffset.inMinutes,
-  );
+
+  Future<BeeCountCloudMemberStats?> load() => cloud.fetchMemberStats(
+        ledgerId: key.ledgerId,
+        scope: key.scope,
+        tzOffsetMinutes: DateTime.now().timeZoneOffset.inMinutes,
+      );
+
+  try {
+    return await load();
+  } on CloudNotAuthenticatedException {
+    // 瞬时失效（例如弱网导致 refresh 失败、会话被清过一次）不直接怼给 UI：
+    // 先清掉静默恢复的冷却，再催一次恢复登录，成功就重试一次。
+    // 真的恢复不了才向上抛，让页面显示需要重新登录。
+    cloud.warmUpAuth();
+    final user = await cloud.auth.currentUser;
+    if (user == null) rethrow;
+    return load();
+  }
 });
 
 /// 列出某账本"当前 active"邀请(仅 owner)。

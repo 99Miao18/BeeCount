@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:beecount_ui/beecount_ui.dart';
 import 'package:beecount_business_ui/beecount_business_ui.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +13,7 @@ import '../../../../l10n/app_localizations.dart';
 import '../../../account/account_edit_page.dart';
 import 'amount_editor_sheet.dart';
 import '../../../../utils/account_type_utils.dart';
+import '../../../../utils/currencies.dart';
 
 /// Account selection and the existing recording editor share one page. New
 /// transfers require a same-currency pair, independent of the ledger currency.
@@ -19,12 +22,16 @@ class TransferForm extends ConsumerStatefulWidget {
   final String? initialCurrencyCode;
   final double? initialNativeAmount;
   final VoidCallback onTransferComplete;
+  final Future<void> Function(
+      int transactionId, double amount, int? fromAccountId, String? note, int ledgerId)?
+      onTransferSaved;
   final ValueChanged<bool>? onSavingChanged;
   final int? initialFromAccountId, initialToAccountId, editingTransactionId;
   final double? initialAmount;
   final String? initialNote;
   final DateTime? initialDate;
   final List<int>? initialTagIds;
+  final List<File>? initialPendingAttachments;
   final bool systemKeyboardVisible;
   const TransferForm(
       {super.key,
@@ -33,6 +40,7 @@ class TransferForm extends ConsumerStatefulWidget {
       this.initialCurrencyCode,
       this.initialNativeAmount,
       required this.onTransferComplete,
+      this.onTransferSaved,
       this.onSavingChanged,
       this.initialFromAccountId,
       this.initialToAccountId,
@@ -41,6 +49,7 @@ class TransferForm extends ConsumerStatefulWidget {
       this.initialNote,
       this.initialDate,
       this.initialTagIds,
+      this.initialPendingAttachments,
       this.systemKeyboardVisible = false});
   @override
   ConsumerState<TransferForm> createState() => TransferFormState();
@@ -48,7 +57,7 @@ class TransferForm extends ConsumerStatefulWidget {
 
 class TransferFormState extends ConsumerState<TransferForm> {
   int? _fromAccountId, _toAccountId, _retryTransactionId;
-  late final int _ledgerId;
+  late int _ledgerId;
   late DateTime _initialDate;
   GlobalKey<AmountEditorSheetState> _editorKey =
       GlobalKey<AmountEditorSheetState>();
@@ -75,9 +84,44 @@ class TransferFormState extends ConsumerState<TransferForm> {
     _toAccountId = widget.initialToAccountId;
   }
 
+  /// 「放弃本次记账」确认后把表单恢复初始态，并切回明细页。
+  ///
+  /// 转账页是底部 tab 的常驻页（不在路由栈里），确认放弃时不能 pop 路由，
+  /// 否则会弹掉主壳导致黑屏，见 [AmountEditorSheet._confirmCardDiscard]。
+  /// 账户选择也要一起回退，否则 `_accountsChanged` 仍为 true，
+  /// `externalDraftChanged` 会让草稿永远清不掉、后退又弹一次窗。
+  void _discardDraft() {
+    setState(() {
+      _fromAccountId = widget.initialFromAccountId;
+      _toAccountId = widget.initialToAccountId;
+      _retryTransactionId = null;
+      _reset = true;
+      _editorKey = GlobalKey<AmountEditorSheetState>();
+    });
+    ref.read(bottomTabIndexProvider.notifier).state = 0;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    ref.watch(hideAmountsProvider);
+    // 内嵌在底部 tab 时常驻，账本可能在明细页被换掉：转账也要跟着换账本，
+    // 否则账户列表和保存目标仍是旧账本。
+    ref.listen<int>(currentLedgerIdProvider, (previous, next) {
+      if (previous == next ||
+          next == _ledgerId ||
+          widget.editingTransactionId != null) {
+        return;
+      }
+      setState(() {
+        _ledgerId = next;
+        _fromAccountId = null;
+        _toAccountId = null;
+        _retryTransactionId = null;
+        _reset = true;
+        _editorKey = GlobalKey<AmountEditorSheetState>();
+      });
+    });
     final base = ref.watch(currentLedgerCurrencyProvider);
     final query = (
       ledgerId: _ledgerId,
@@ -86,6 +130,7 @@ class TransferFormState extends ConsumerState<TransferForm> {
     );
     final available = ref.watch(transferInlineAccountsProvider(query));
     return available.when(
+      skipLoadingOnReload: true,
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (error, _) => Center(
           child: TextButton(
@@ -131,6 +176,66 @@ class TransferFormState extends ConsumerState<TransferForm> {
                           (_originalPair &&
                               item.id == widget.initialToAccountId)))
                   .toList();
+          final localIds = candidates
+              .where((item) => item.id >= 0)
+              .map((item) => item.id)
+              .toList();
+          final balances = localIds.isEmpty
+              ? const <int, double>{}
+              : await ref
+                  .read(repositoryProvider)
+                  .getAccountBalancesBatch(accountIds: localIds);
+          if (!mounted || !context.mounted) return;
+          final hideAmounts = ref.read(hideAmountsProvider);
+
+          final byGroup = <AccountGroup, List<Account>>{
+            for (final g in AccountGroup.values) g: <Account>[],
+          };
+          for (final item in candidates) {
+            byGroup[getAccountGroup(item.type)]!.add(item);
+          }
+          final choices = <BeeAccountChoice>[];
+          for (final group in AccountGroup.values) {
+            final groupAccounts = byGroup[group]!;
+            if (groupAccounts.isEmpty) continue;
+            final groupTitle = getAccountGroupLabel(context, group);
+            final groupColor = getAccountGroupColor(group);
+            for (final item in groupAccounts) {
+              final isSharedSynthetic = item.id < 0;
+              final bal = balances[item.id];
+              final balanceText = isSharedSynthetic
+                  ? ''
+                  : hideAmounts
+                      ? '••••'
+                      : bal == null
+                          ? ''
+                          : '${bal < 0 ? '-' : ''}${getCurrencySymbol(item.currency)}${bal.abs().toStringAsFixed(2)}';
+              final detail = item.hidden
+                  ? [
+                      l.accountHiddenTag,
+                      if (item.excludeFromTotal) l.accountExcludedTag,
+                      if (isSharedSynthetic) l.accountSharedBalanceHidden,
+                    ].join(' · ')
+                  : [
+                      getAccountTypeLabel(context, item.type),
+                      if (item.excludeFromTotal) l.accountExcludedTag,
+                      if (isSharedSynthetic) l.accountSharedBalanceHidden,
+                    ].join(' · ');
+              choices.add(BeeAccountChoice(
+                id: '${item.id}',
+                name: item.name,
+                currency: item.currency,
+                balance: balanceText,
+                detail: detail,
+                icon: AccountTypeIcon(type: item.type, size: 24),
+                groupId: group.name,
+                groupTitle: groupTitle,
+                groupColor: groupColor,
+                groupInitiallyExpanded: true,
+              ));
+            }
+          }
+
           final selected = await showBeeSheet<String>(context,
               title: isFrom ? l.transferFromAccount : l.transferToAccount,
               child: BeeAccountPicker(
@@ -138,15 +243,7 @@ class TransferFormState extends ConsumerState<TransferForm> {
                   filterByCurrency: false,
                   allowUnset: false,
                   unsetLabel: l.transferSelectAccount,
-                  accounts: candidates
-                      .map((item) => BeeAccountChoice(
-                          id: '${item.id}',
-                          name: item.name,
-                          currency: item.currency,
-                          balance: '',
-                          detail: item.hidden ? l.accountHiddenTag : null,
-                          icon: AccountTypeIcon(type: item.type, size: 24)))
-                      .toList(),
+                  accounts: choices,
                   selected: '${isFrom ? _fromAccountId : _toAccountId}',
                   searchLabel: l.transferSelectAccount,
                   emptyLabel: l.widgetNoAccounts,
@@ -227,10 +324,13 @@ class TransferFormState extends ConsumerState<TransferForm> {
           canSubmit: validPair,
           blockedSubmitLabel: l.transferSelectAccount,
           externalDraftChanged: _accountsChanged,
+          onDiscardDraft: _discardDraft,
           initialDate: _initialDate,
           initialAmount: _reset ? null : widget.initialAmount,
           initialNote: _reset ? null : widget.initialNote,
           initialTagIds: _reset ? null : widget.initialTagIds,
+          initialPendingAttachments:
+              _reset ? null : widget.initialPendingAttachments,
           showAccountPicker: false,
           ledgerId: _ledgerId,
           editingTransactionId: widget.editingTransactionId,
@@ -246,14 +346,29 @@ class TransferFormState extends ConsumerState<TransferForm> {
             setState(() => _saving = true);
             widget.onSavingChanged?.call(true);
             try {
+              int? createdTxId;
               await persistTransferDraft(ref,
                   ledgerId: _ledgerId,
                   fromAccountId: fromId,
                   toAccountId: toId,
                   result: result,
                   editingId: widget.editingTransactionId ?? _retryTransactionId,
-                  onCreated: (id) => _retryTransactionId = id,
+                  onCreated: (id) {
+                    _retryTransactionId = id;
+                    createdTxId = id;
+                  },
                   pinnedAccountIds: pins);
+              final savedId =
+                  widget.editingTransactionId ?? createdTxId ?? _retryTransactionId;
+              if (savedId != null && widget.onTransferSaved != null) {
+                await widget.onTransferSaved!(
+                  savedId,
+                  result.amount,
+                  fromId,
+                  result.note,
+                  _ledgerId,
+                );
+              }
               _retryTransactionId = null;
               if (!mounted || !context.mounted) return;
               showBeeToast(

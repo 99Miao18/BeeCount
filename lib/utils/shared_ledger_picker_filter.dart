@@ -13,7 +13,8 @@
 /// Synthetic id 规则:`_syntheticIdForSyncId(syncId)` 一律负数,稳定可复现。
 library;
 
-import 'package:drift/drift.dart' show OrderingTerm, Variable;
+import 'package:drift/drift.dart'
+    show BooleanExpressionOperators, OrderingTerm, Variable;
 
 import '../data/db.dart';
 
@@ -35,12 +36,15 @@ class LedgerPickerContext {
     required this.ledgerSyncId,
     required this.isShared,
     required this.myRole,
+    this.ledgerId,
   });
 
   /// 当前 ledger 的 server external_id(syncId)。null 时不过滤(单人账本兜底)。
   final String? ledgerSyncId;
   final bool isShared;
   final String myRole;
+  // 定制：本地账本 id，用于按 ledger_id 过滤分类。
+  final int? ledgerId;
 
   bool get isEditorInShared => isShared && myRole != 'owner';
 }
@@ -56,6 +60,7 @@ extension SharedLedgerPickerFilter on BeeDatabase {
       ledgerSyncId: l.syncId,
       isShared: l.isShared,
       myRole: l.myRole,
+      ledgerId: l.id,
     );
   }
 
@@ -74,8 +79,13 @@ extension SharedLedgerPickerFilter on BeeDatabase {
     String? kind,
     bool topLevelOnly = true,
   }) async {
+    // 定制 v38：分类严格绑定账本，只显示当前账本的分类。
+    // ledger_id 为 NULL 的内部行（如虚拟转账分类）在此不再全局可见。
+    final visible = ctx?.ledgerId == null
+        ? all
+        : all.where((c) => c.ledgerId == ctx!.ledgerId).toList();
     if (ctx == null || !ctx.isEditorInShared || ctx.ledgerSyncId == null) {
-      return all;
+      return visible;
     }
     // Editor + 共享账本 — 用 SharedLedger* 数据替换主表数据
     final q = select(sharedLedgerCategories)
@@ -118,10 +128,10 @@ extension SharedLedgerPickerFilter on BeeDatabase {
 
   /// 拿 picker 用的 accounts。规则同 categories。
   ///
-  /// 账户隐藏(#240):单人账本 / Owner 视角(早退分支)排除 `hidden` 账户 ——
-  /// 该分支返回的是主表 raw 账户,记账 [AccountSelector] 与转账 [transfer_form]
-  /// 共用本方法,一处生效两处。共享账本 Editor 分支(SharedLedgerAccounts 镜像)
-  /// 没有 hidden 概念(隐藏是 Owner 侧个人状态,不随镜像同步),不过滤。
+  /// - 单人账本 / Owner 视角(早退分支)排除 `hidden` 账户(#240);
+  /// - 共享账本 Editor 视角排除 Owner 标记为 `hidden` 或 `excludeFromTotal`
+  ///   的私人资产账户(历史交易回显走 `getSharedAccountBySyncId` /
+  ///   `accountForTxProvider`,仍可正常渲染名称)。
   /// 编辑历史交易时"钉住"已隐藏账户(E1)留给调用方在拿到结果后自行补回,本
   /// 方法不感知调用场景。
   Future<List<Account>> filterAccountsForLedger(
@@ -134,7 +144,10 @@ extension SharedLedgerPickerFilter on BeeDatabase {
     final shared = await (select(sharedLedgerAccounts)
           ..where((t) => t.ledgerSyncId.equals(ctx.ledgerSyncId!)))
         .get();
-    return shared.map(_sharedAccountAsMain).toList();
+    return shared
+        .where((s) => !s.hidden && !s.excludeFromTotal)
+        .map(_sharedAccountAsMain)
+        .toList();
   }
 
   /// 拿 picker 用的 tags。规则同 categories。
@@ -155,6 +168,22 @@ extension SharedLedgerPickerFilter on BeeDatabase {
           ..where((t) => t.ledgerSyncId.equals(ctx.ledgerSyncId!)))
         .get();
     return shared.map(_sharedTagAsMain).toList();
+  }
+
+  /// Resolve rule references in the target ledger's dictionary at posting time.
+  Future<List<Tag>> resolveTagsBySyncIds(
+      Ledger ledger, List<String> ids) async {
+    if (ids.isEmpty) return const [];
+    if (ledger.isShared && ledger.myRole != 'owner') {
+      final ledgerSyncId = ledger.syncId;
+      if (ledgerSyncId == null) return const [];
+      final shared = await (select(sharedLedgerTags)
+            ..where((t) =>
+                t.ledgerSyncId.equals(ledgerSyncId) & t.syncId.isIn(ids)))
+          .get();
+      return shared.map(_sharedTagAsMain).toList();
+    }
+    return (select(tags)..where((t) => t.syncId.isIn(ids))).get();
   }
 
   /// 共享账本 Editor 视角的「最近使用」tags(#443)。
@@ -204,6 +233,42 @@ extension SharedLedgerPickerFilter on BeeDatabase {
     ];
   }
 
+  /// 定制：本账本在 Editor 视角下「实际用过的」分类 syncId 集合。
+  ///
+  /// Editor 在共享账本里记账时 `category_id` 为 null，分类身份落在
+  /// `category_sync_id_override`，所以只能从这里统计。Owner 侧的分类镜像来自
+  /// 服务端 `/shared-resources`（按 owner 而非按账本返回，即全部账本的并集），
+  /// 这个集合用来把记账页收敛到「本账本真的用过的那些」。
+  Future<Set<String>> usedCategorySyncIdsForLedger(
+    int ledgerId, {
+    String? kind,
+  }) async {
+    final hasKind = kind != null && kind.isNotEmpty;
+    final rows = await customSelect(
+      hasKind
+          ? '''
+        SELECT DISTINCT t.category_sync_id_override AS sid
+        FROM transactions t
+        WHERE t.ledger_id = ?
+          AND t.type = ?
+          AND t.category_sync_id_override IS NOT NULL
+          AND t.category_sync_id_override <> ''
+        '''
+          : '''
+        SELECT DISTINCT t.category_sync_id_override AS sid
+        FROM transactions t
+        WHERE t.ledger_id = ?
+          AND t.category_sync_id_override IS NOT NULL
+          AND t.category_sync_id_override <> ''
+        ''',
+      variables: hasKind
+          ? [Variable.withInt(ledgerId), Variable.withString(kind)]
+          : [Variable.withInt(ledgerId)],
+      readsFrom: {transactions},
+    ).get();
+    return {for (final row in rows) row.read<String>('sid')};
+  }
+
   /// 把 SharedLedgerCategory 转成 Category(synthetic id < 0,syncId 来自 Owner)。
   /// parent_sync_id 非空时,parentId = syntheticIdForSyncId(parent_sync_id),让
   /// picker 能识别 level=2 子分类的父级。
@@ -245,9 +310,8 @@ extension SharedLedgerPickerFilter on BeeDatabase {
       cardLastFour: a.cardLastFour,
       note: a.note,
       syncId: a.syncId,
-      // SharedLedgerAccounts 镜像表没有 hidden 概念(隐藏是 Owner 侧个人状态,
-      // 不随共享账本镜像同步),synthetic 账户固定按「未隐藏」处理。
-      hidden: false,
+      hidden: a.hidden,
+      excludeFromTotal: a.excludeFromTotal,
     );
   }
 
@@ -280,12 +344,22 @@ extension SharedLedgerPickerFilter on BeeDatabase {
   }
 
   /// 按 synthetic id 反查 Account。
-  Future<Account?> findAccountBySyntheticId(int id) async {
+  ///
+  /// 传入非空 [ledgerSyncId] 时仅在对应共享账本镜像内查找，防止 Editor 同时加入
+  /// 多个共享账本时跨账本误命中。
+  Future<Account?> findAccountBySyntheticId(
+    int id, {
+    String? ledgerSyncId,
+  }) async {
     if (id >= 0) {
       return (select(accounts)..where((a) => a.id.equals(id)))
           .getSingleOrNull();
     }
-    final all = await select(sharedLedgerAccounts).get();
+    final query = select(sharedLedgerAccounts);
+    if (ledgerSyncId != null && ledgerSyncId.isNotEmpty) {
+      query.where((t) => t.ledgerSyncId.equals(ledgerSyncId));
+    }
+    final all = await query.get();
     for (final s in all) {
       if (syntheticIdForSyncId(s.syncId) == id) {
         return _sharedAccountAsMain(s);
@@ -294,4 +368,3 @@ extension SharedLedgerPickerFilter on BeeDatabase {
     return null;
   }
 }
-

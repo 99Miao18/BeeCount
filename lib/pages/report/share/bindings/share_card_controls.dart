@@ -19,27 +19,32 @@ class ShareCardDialog extends StatelessWidget {
       this.month,
       this.ledgerId,
       this.type,
+      this.customStart,
+      this.customEnd,
       this.imageBytes});
   final int? year, month, ledgerId;
   final String? type;
+  final DateTime? customStart, customEnd;
   final Uint8List? imageBytes;
   @override
   Widget build(BuildContext context) => Dialog(
         backgroundColor: BeeCardTheme.of(context).overlay,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(23)),
         clipBehavior: Clip.antiAlias,
         child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
+            constraints: const BoxConstraints(maxWidth: 460),
             child: SizedBox(
-                height: MediaQuery.sizeOf(context).height * .85,
+                height: MediaQuery.sizeOf(context).height * .92,
                 child: ShareCardControls(
                     year: year,
                     month: month,
                     ledgerId: ledgerId,
                     type: type,
+                    customStart: customStart,
+                    customEnd: customEnd,
                     imageBytes: imageBytes))),
       );
 }
@@ -52,10 +57,13 @@ class ShareCardControls extends ConsumerStatefulWidget {
       this.month,
       this.ledgerId,
       this.type,
+      this.customStart,
+      this.customEnd,
       this.imageBytes,
       this.previewOnly = false});
   final int? year, month, ledgerId;
   final String? type;
+  final DateTime? customStart, customEnd;
   final Uint8List? imageBytes;
   final bool previewOnly;
   @override
@@ -69,7 +77,7 @@ class _ShareCardControlsState extends ConsumerState<ShareCardControls> {
           ? [
               switch (widget.type) {
                 'year' => PosterType.yearSummary,
-                'month' => PosterType.monthSummary,
+                'month' || 'custom' => PosterType.monthSummary,
                 'ledger' => PosterType.ledgerSummary,
                 _ => PosterType.appPromo,
               }
@@ -121,7 +129,7 @@ class _ShareCardControlsState extends ConsumerState<ShareCardControls> {
     if (_image != null) return;
     try {
       if (widget.type != null &&
-          !{'year', 'month', 'ledger', 'app'}.contains(widget.type)) {
+          !{'year', 'month', 'ledger', 'app', 'custom'}.contains(widget.type)) {
         throw StateError('Unsupported poster type');
       }
       final ledgerId =
@@ -135,7 +143,9 @@ class _ShareCardControlsState extends ConsumerState<ShareCardControls> {
           hideIncome: _hideIncome,
           ledgerId: ledgerId,
           year: widget.year,
-          month: widget.month);
+          month: widget.month,
+          customStart: widget.customStart,
+          customEnd: widget.customEnd);
       if (!mounted || token != _generation) return;
       setState(() {
         _generating = false;
